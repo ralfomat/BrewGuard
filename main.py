@@ -8,21 +8,26 @@ from user_manager import UserManager
 import relay
 import utime
 
+FIRMWARE_VERSION = "0.3.4"
+
 # Konfiguration
 CONFIG = {
     'WIDTH': 128,
     'HEIGHT': 64,
     'SCL_PIN': 17,
     'SDA_PIN': 16,
-    'UP_PIN': 10,
-    'DOWN_PIN': 11,
-    'ENTER_PIN': 12,
+    'UP_PIN': 12,
+    'DOWN_PIN': 10,
+    'ENTER_PIN': 11,
     'RFID_SCK': 2,
     'RFID_MISO': 4,
     'RFID_MOSI': 7,
     'RFID_CS': 5,
     'RFID_RST': 18
 }
+
+RFID_POLL_INTERVAL_MS = 75
+
 
 def read_brew_time():
     try:
@@ -45,32 +50,68 @@ async def wait_for_rf_tag(rfid_reader, timeout=5000):  # timeout in Millisekunde
         await asyncio.sleep_ms(100)
     return None
 
-last_button_press = {
-    'up': 0,
-    'down': 0,
-    'enter': 0
-}
+# Tasterfilter / EMV-Schutz
+#
+# Active-Low mit Pin.PULL_UP.
+#
+# Die Taster sind gegen GND verdrahtet:
+# - nicht gedrückt = HIGH
+# - gedrückt       = LOW
+#
+# Jeder Taster wird unabhängig bewertet. Störungen auf einem anderen
+# GPIO dürfen einen gültigen Tastendruck nicht blockieren.
+#
+# Ein Tastendruck muss 60 ms stabil LOW sein. Danach wird nur auf das
+# stabile Loslassen dieses Tasters gewartet.
+BUTTON_SAMPLE_MS = 5
+BUTTON_PRESS_SAMPLES = 12       # 12 * 5 ms = 60 ms
+BUTTON_RELEASE_SAMPLES = 10     # 10 * 5 ms = 50 ms
 
-DEBOUNCE_TIME = 250  
 
-def debounce(pin):
-    current_time = utime.ticks_ms()
-    if utime.ticks_diff(current_time, last_button_press[pin]) > DEBOUNCE_TIME:
-        last_button_press[pin] = current_time
-        return True
-    return False
+async def stable_button_state(button, expected_state, samples):
+    """Prüft, ob ein einzelner Taster stabil im erwarteten Zustand bleibt."""
+    for _ in range(samples):
+        if button.value() != expected_state:
+            return False
+
+        await asyncio.sleep_ms(BUTTON_SAMPLE_MS)
+
+    return True
+
+
+async def wait_for_button_release(button):
+    """Wartet auf 50 ms stabiles Loslassen nur dieses Tasters."""
+    while True:
+        if button.value() == 1:
+            if await stable_button_state(
+                button,
+                1,
+                BUTTON_RELEASE_SAMPLES
+            ):
+                return
+
+        await asyncio.sleep_ms(BUTTON_SAMPLE_MS)
+
 
 async def button_pressed(buttons):
-    button_names = ['up', 'down', 'enter']
     while True:
-        for button, name in zip(buttons, button_names):
-            if button.value():
-                if debounce(name):
-                    # Warte kurz und prüfe erneut, um sicherzustellen, dass es kein Prellen war
-                    await asyncio.sleep_ms(50)
-                    if button.value():
-                        return button
-        await asyncio.sleep_ms(10)
+        for button in buttons:
+            if button.value() == 0:
+                if await stable_button_state(
+                    button,
+                    0,
+                    BUTTON_PRESS_SAMPLES
+                ):
+                    pressed_button = button
+
+                    # Nur der tatsächlich erkannte Taster muss sauber
+                    # losgelassen werden. Andere Eingänge blockieren nicht.
+                    await wait_for_button_release(pressed_button)
+
+                    return pressed_button
+
+        await asyncio.sleep_ms(BUTTON_SAMPLE_MS)
+
 
 async def wait_for_button(buttons, timeout=5000):
     try:
@@ -85,6 +126,34 @@ async def wait_for_new_tag(rfid_reader):
             return new_tag_id
         await asyncio.sleep_ms(100)
 
+async def run_brew(user, menu, brew_time):
+    """Run one brew cycle with progress UI and relay fail-safe."""
+    relay.relay_on()
+
+    try:
+        coffee_number = user.coffee_count + 1
+
+        # Update the OLED once per second during brewing.
+        for remaining in range(brew_time, 0, -1):
+            menu.show_brewing(
+                coffee_number=coffee_number,
+                remaining=remaining,
+                total=brew_time
+            )
+            await asyncio.sleep(1)
+
+        # Count only successfully completed brew cycles.
+        user.increment_coffee_count()
+        UserManager.save_users()
+
+        menu.show_brew_complete(user.coffee_count)
+        await asyncio.sleep(1)
+
+    finally:
+        # Always return the output to the safe state if an exception occurs.
+        relay.relay_off()
+
+
 async def main():
     i2c = I2C(0, scl=Pin(CONFIG['SCL_PIN']), sda=Pin(CONFIG['SDA_PIN']), freq=400000)
     display = SSD1306_I2C(CONFIG['WIDTH'], CONFIG['HEIGHT'], i2c)
@@ -93,12 +162,12 @@ async def main():
     rfid_reader = RFIDReader(CONFIG)
     user_manager = UserManager()
 
-    up = Pin(CONFIG['UP_PIN'], Pin.IN, Pin.PULL_DOWN)
-    down = Pin(CONFIG['DOWN_PIN'], Pin.IN, Pin.PULL_DOWN)
-    enter = Pin(CONFIG['ENTER_PIN'], Pin.IN, Pin.PULL_DOWN)
+    up = Pin(CONFIG['UP_PIN'], Pin.IN, Pin.PULL_UP)
+    down = Pin(CONFIG['DOWN_PIN'], Pin.IN, Pin.PULL_UP)
+    enter = Pin(CONFIG['ENTER_PIN'], Pin.IN, Pin.PULL_UP)
 
     current_menu = "main"
-    selected_option = 0
+    admin_main_selected = 0
     
     brew_time = read_brew_time()
     
@@ -121,9 +190,11 @@ async def main():
                 else:
                     menu.show_incorrect_nfc()
                     await asyncio.sleep(2)
+            else:
+                await asyncio.sleep_ms(RFID_POLL_INTERVAL_MS)
         
         elif current_menu == "admin_main":
-            menu.show_admin_main_menu(selected_option, user.coffee_count)
+            menu.show_admin_main_menu(admin_main_selected, user.coffee_count)
             button = await wait_for_button([up, down, enter])
             
             if button is None:
@@ -131,20 +202,15 @@ async def main():
                 continue
             
             if button == up:
-                selected_option = (selected_option - 1) % 2
+                admin_main_selected = (admin_main_selected - 1) % 2
             elif button == down:
-                selected_option = (selected_option + 1) % 2
+                admin_main_selected = (admin_main_selected + 1) % 2
             elif button == enter:
-                if selected_option == 0:  # Start
-                    relay.relay_on()
-                    user.increment_coffee_count()
-                    menu.show_coffee_started(user.coffee_count)
-                    await asyncio.sleep(brew_time)
-                    relay.relay_off()
+                if admin_main_selected == 0:  # Start
+                    await run_brew(user, menu, brew_time)
                     current_menu = "main"
                 else:  # Admin
                     current_menu = "admin_menu"
-                    selected_option = 0
         
         elif current_menu == "user_main":
             menu.show_user_main_menu(user.coffee_count)
@@ -155,11 +221,7 @@ async def main():
                 continue
             
             if button == enter:
-                relay.relay_on()
-                user.increment_coffee_count()
-                menu.show_coffee_started(user.coffee_count)
-                await asyncio.sleep(brew_time)
-                relay.relay_off()
+                await run_brew(user, menu, brew_time)
                 current_menu = "main"
             
         elif current_menu == "admin_menu":
@@ -249,6 +311,7 @@ async def main():
                     elif button == enter:
                         if selected_option == 0:  # Reset
                             user.reset_coffee_count()
+                            user_manager.save_users()
                             menu.show_reset_counter_menu(0, selected_option)
                             await asyncio.sleep(1)
                         current_menu = "admin_menu"
@@ -266,7 +329,11 @@ async def main():
             while True:
                 menu.show_all_users(users, start_index)
                 button = await wait_for_button([up, down, enter])
-                if button == up and start_index > 0:
+
+                if button is None:
+                    current_menu = "admin_menu"
+                    break
+                elif button == up and start_index > 0:
                     start_index -= 1
                 elif button == down and start_index < len(users) - 4:
                     start_index += 1
@@ -279,7 +346,11 @@ async def main():
             while True:
                 menu.show_reset_all_confirmation(selected_option)
                 button = await wait_for_button([up, down, enter])
-                if button == up or button == down:
+
+                if button is None:
+                    current_menu = "admin_menu"
+                    break
+                elif button == up or button == down:
                     selected_option = 1 - selected_option
                 elif button == enter:
                     if selected_option == 0:  # Back

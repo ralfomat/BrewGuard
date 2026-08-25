@@ -97,7 +97,8 @@ class MFRC522:
         while True:
             n = self._rreg(0x04)
             i -= 1
-            if ~((i != 0) and ~(n & 0x01) and ~(n & wait_irq)):
+
+            if (i == 0) or (n & 0x01) or (n & wait_irq):
                 break
  
         self._cflags(0x0D, 0x80)
@@ -163,7 +164,7 @@ class MFRC522:
  
     def antenna_on(self, on=True):
  
-        if on and ~(self._rreg(0x14) & 0x03):
+        if on and (self._rreg(0x14) & 0x03) != 0x03:
             self._sflags(0x14, 0x03)
         else:
             self._cflags(0x14, 0x03)
@@ -279,7 +280,7 @@ class MFRC522:
                 if status != self.OK:
                     return (self.ERR,[])
                 if self.DEBUG: print("Anticol(3) {}".format(uid))
-                if self.MFRC522_PcdSelect(uid,self.PICC_ANTICOLL3) == 0:
+                if self.PcdSelect(uid,self.PICC_ANTICOLL3) == 0:
                     return (self.ERR,[])
                 if self.DEBUG: print("PcdSelect(3) {}".format(uid))
         valid_uid.extend(uid[0:5])
