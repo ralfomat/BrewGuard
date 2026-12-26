@@ -1,0 +1,19 @@
+"""GPIO numbers for the BrewGuard RP2040 mainboard."""
+
+OLED_I2C = 0
+OLED_SDA = 16
+OLED_SCL = 17
+OLED_ADDRESS = 0x3C
+OLED_FREQUENCY = 400_000
+
+RFID_SPI = 0
+RFID_SCK = 2
+RFID_MISO = 4
+RFID_MOSI = 7
+RFID_CS = 5
+RFID_RST = 18
+
+BUTTON_PINS = (("up", 12), ("down", 10), ("enter", 11))
+BUTTON_PRESS_MS = 60
+BUTTON_RELEASE_MS = 50
+RELAY_PIN = 22

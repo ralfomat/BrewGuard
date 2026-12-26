@@ -1,23 +1,17 @@
-import uasyncio as asyncio
+try:
+    import uasyncio as asyncio
+except ImportError:
+    import asyncio
 from machine import Pin, I2C
-from oled import Write, GFX, SSD1306_I2C
-from oled.fonts import bookerly_20
+from oled import SSD1306_I2C
 import utime
+import board
 
 
 WIDTH = 128
 HEIGHT = 64
 
-SCL_PIN = 17
-SDA_PIN = 16
-
-UP_PIN = 10
-DOWN_PIN = 11
-ENTER_PIN = 12
-
 SAMPLE_MS = 2
-VALID_PRESS_MS = 60
-VALID_RELEASE_MS = 40
 EMI_SHORT_PULSE_MS = 30
 MULTI_EVENT_WINDOW_MS = 15
 
@@ -30,7 +24,6 @@ class ButtonStats:
         self.raw = 1
         self.last_raw = 1
 
-        self.high_start = None
         self.low_start = None
 
         self.valid_presses = 0
@@ -45,18 +38,12 @@ class ButtonStats:
 class DiagnosticUI:
     def __init__(self, display):
         self.display = display
-        self.gfx = GFX(display.width, display.height, display.pixel)
-        self.write20 = Write(display, bookerly_20)
-
-    def hline(self, x, y, width, color=1):
-        for px in range(x, x + width):
-            self.display.pixel(px, y, color)
 
     def show(self, buttons, multi_events, uptime_ms):
         self.display.fill(0)
 
         self.display.text("BUTTON / EMC", 0, 0)
-        self.hline(0, 11, WIDTH, 1)
+        self.display.hline(0, 11, WIDTH, 1)
 
         y = 15
         for b in buttons:
@@ -73,9 +60,10 @@ class DiagnosticUI:
             )
             y += 11
 
-        self.hline(0, 49, WIDTH, 1)
-        self.display.text("MULTI:{}".format(multi_events), 0, 52)
-        self.display.text("{}s".format(uptime_ms // 1000), 96, 52)
+        self.display.hline(0, 49, WIDTH, 1)
+        elapsed = "{}s".format(uptime_ms // 1000)
+        self.display.text("MULTI:{}".format(multi_events)[:15 - len(elapsed)], 0, 52)
+        self.display.text(elapsed, WIDTH - 8 * len(elapsed), 52)
         self.display.show()
 
 
@@ -84,25 +72,25 @@ def print_header():
     print("BrewGuard Button / EMC Diagnostics")
     print("----------------------------------")
     print("Buttons wired to GND / active-low / PULL_UP")
-    print("GPIO10 = UP")
-    print("GPIO11 = DOWN")
-    print("GPIO12 = ENTER")
+    for name, gpio in board.BUTTON_PINS:
+        print("GPIO{} = {}".format(gpio, name.upper()))
     print("")
     print("Sampling every {} ms".format(SAMPLE_MS))
-    print("Valid press >= {} ms LOW".format(VALID_PRESS_MS))
+    print("Valid press >= {} ms LOW".format(board.BUTTON_PRESS_MS))
+    print("Valid release >= {} ms HIGH".format(board.BUTTON_RELEASE_MS))
     print("EMC candidate pulse < {} ms LOW".format(EMI_SHORT_PULSE_MS))
     print("")
 
 
 async def main():
-    i2c = I2C(0, scl=Pin(SCL_PIN), sda=Pin(SDA_PIN), freq=400000)
-    display = SSD1306_I2C(WIDTH, HEIGHT, i2c)
+    i2c = I2C(board.OLED_I2C, scl=Pin(board.OLED_SCL), sda=Pin(board.OLED_SDA),
+              freq=board.OLED_FREQUENCY)
+    display = SSD1306_I2C(WIDTH, HEIGHT, i2c, addr=board.OLED_ADDRESS)
     ui = DiagnosticUI(display)
 
     buttons = [
-        ButtonStats("UP", Pin(UP_PIN, Pin.IN, Pin.PULL_UP)),
-        ButtonStats("DOWN", Pin(DOWN_PIN, Pin.IN, Pin.PULL_UP)),
-        ButtonStats("ENTER", Pin(ENTER_PIN, Pin.IN, Pin.PULL_UP)),
+        ButtonStats(name.upper(), Pin(gpio, Pin.IN, Pin.PULL_UP))
+        for name, gpio in board.BUTTON_PINS
     ]
 
     print_header()
@@ -176,7 +164,7 @@ async def main():
                 if b.low_start is not None:
                     low_ms = utime.ticks_diff(now, b.low_start)
 
-                    if low_ms >= VALID_PRESS_MS:
+                    if low_ms >= board.BUTTON_PRESS_MS:
                         b.valid_presses += 1
                         b.press_latched = True
 
@@ -195,7 +183,7 @@ async def main():
 
                 release_ms = utime.ticks_diff(now, b.release_start)
 
-                if release_ms >= VALID_RELEASE_MS:
+                if release_ms >= board.BUTTON_RELEASE_MS:
                     b.press_latched = False
                     print(
                         "[{:>8} ms] RELEASE: {}".format(

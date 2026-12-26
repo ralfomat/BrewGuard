@@ -1,5 +1,6 @@
 from machine import Pin, SPI
 from os import uname
+from utime import sleep_ms, ticks_add, ticks_diff, ticks_ms
  
  
 class MFRC522:
@@ -24,11 +25,12 @@ class MFRC522:
         self.sck = Pin(sck, Pin.OUT)
         self.mosi = Pin(mosi, Pin.OUT)
         self.miso = Pin(miso)
-        self.rst = Pin(rst, Pin.OUT)
-        self.cs = Pin(cs, Pin.OUT)
+        self.rst = Pin(rst, Pin.OUT, value=0)
+        self.cs = Pin(cs, Pin.OUT, value=1)
  
-        self.rst.value(0)
-        self.cs.value(1)
+        self._tx = bytearray(2)
+        self._address = memoryview(self._tx)[:1]
+        self._rx = bytearray(1)
         
         board = uname()[0]
  
@@ -43,24 +45,31 @@ class MFRC522:
         else:
             raise RuntimeError("Unsupported platform")
  
+        sleep_ms(1)
         self.rst.value(1)
+        sleep_ms(10)
         self.init()
  
     def _wreg(self, reg, val):
  
+        self._tx[0] = (reg << 1) & 0x7e
+        self._tx[1] = val & 0xff
         self.cs.value(0)
-        self.spi.write(b'%c' % int(0xff & ((reg << 1) & 0x7e)))
-        self.spi.write(b'%c' % int(0xff & val))
-        self.cs.value(1)
+        try:
+            self.spi.write(self._tx)
+        finally:
+            self.cs.value(1)
  
     def _rreg(self, reg):
  
+        self._tx[0] = ((reg << 1) & 0x7e) | 0x80
         self.cs.value(0)
-        self.spi.write(b'%c' % int(0xff & (((reg << 1) & 0x7e) | 0x80)))
-        val = self.spi.read(1)
-        self.cs.value(1)
- 
-        return val[0]
+        try:
+            self.spi.write(self._address)
+            self.spi.readinto(self._rx)
+        finally:
+            self.cs.value(1)
+        return self._rx[0]
  
     def _sflags(self, reg, mask):
         self._wreg(reg, self._rreg(reg) | mask)
@@ -69,22 +78,19 @@ class MFRC522:
         self._wreg(reg, self._rreg(reg) & (~mask))
  
     def _tocard(self, cmd, send):
- 
-        recv = []
-        bits = irq_en = wait_irq = n = 0
-        stat = self.ERR
- 
         if cmd == 0x0E:
             irq_en = 0x12
             wait_irq = 0x10
         elif cmd == 0x0C:
             irq_en = 0x77
             wait_irq = 0x30
+        else:
+            return self.ERR, [], 0
  
         self._wreg(0x02, irq_en | 0x80)
-        self._cflags(0x04, 0x80)
-        self._sflags(0x0A, 0x80)
         self._wreg(0x01, 0x00)
+        self._wreg(0x04, 0x7F)
+        self._wreg(0x0A, 0x80)
  
         for c in send:
             self._wreg(0x09, c)
@@ -93,58 +99,54 @@ class MFRC522:
         if cmd == 0x0C:
             self._sflags(0x0D, 0x80)
  
-        i = 2000
-        while True:
-            n = self._rreg(0x04)
-            i -= 1
+        deadline = ticks_add(ticks_ms(), 35)
+        try:
+            while True:
+                irq = self._rreg(0x04)
+                if irq & (wait_irq | 0x03):
+                    break
+                if ticks_diff(deadline, ticks_ms()) <= 0:
+                    raise OSError("MFRC522 command timeout")
+        finally:
+            if cmd == 0x0C:
+                self._cflags(0x0D, 0x80)
 
-            if (i == 0) or (n & 0x01) or (n & wait_irq):
-                break
- 
-        self._cflags(0x0D, 0x80)
- 
-        if i:
-            if (self._rreg(0x06) & 0x1B) == 0x00:
-                stat = self.OK
- 
-                if n & irq_en & 0x01:
-                    stat = self.NOTAGERR
-                elif cmd == 0x0C:
-                    n = self._rreg(0x0A)
-                    lbits = self._rreg(0x0C) & 0x07
-                    if lbits != 0:
-                        bits = (n - 1) * 8 + lbits
-                    else:
-                        bits = n * 8
- 
-                    if n == 0:
-                        n = 1
-                    elif n > 16:
-                        n = 16
- 
-                    for _ in range(n):
-                        recv.append(self._rreg(0x09))
-            else:
-                stat = self.ERR
- 
-        return stat, recv, bits
+        errors = self._rreg(0x06)
+        # A floating MISO can read as all ones, including TimerIRq.
+        if irq == 0xFF or errors & 0xC0:
+            raise OSError("MFRC522 hardware error")
+        if irq & 0x02 or errors & 0x1F:
+            return self.ERR, [], 0
+        if irq & 0x01:
+            return self.NOTAGERR, [], 0
+        if cmd == 0x0E:
+            return self.OK, [], 0
+
+        count = self._rreg(0x0A)
+        if not 1 <= count <= 64:
+            return self.ERR, [], 0
+        last_bits = self._rreg(0x0C) & 0x07
+        bits = (count - 1) * 8 + (last_bits or 8)
+        data = [self._rreg(0x09) for _ in range(min(count, 16))]
+        return self.OK, data, bits
  
     def _crc(self, data):
  
-        self._cflags(0x05, 0x04)
-        self._sflags(0x0A, 0x80)
+        self._wreg(0x01, 0x00)
+        self._wreg(0x05, 0x04)
+        self._wreg(0x0A, 0x80)
  
         for c in data:
             self._wreg(0x09, c)
  
         self._wreg(0x01, 0x03)
  
-        i = 0xFF
-        while True:
-            n = self._rreg(0x05)
-            i -= 1
-            if not ((i != 0) and not (n & 0x04)):
-                break
+        deadline = ticks_add(ticks_ms(), 15)
+        while not self._rreg(0x05) & 0x04:
+            if ticks_diff(deadline, ticks_ms()) <= 0:
+                self._wreg(0x01, 0x00)
+                raise OSError("MFRC522 CRC timeout")
+        self._wreg(0x01, 0x00)
  
         return [self._rreg(0x22), self._rreg(0x21)]
  
@@ -161,10 +163,18 @@ class MFRC522:
  
     def reset(self):
         self._wreg(0x01, 0x0F)
+        sleep_ms(2)
+        deadline = ticks_add(ticks_ms(), 50)
+        while self._rreg(0x01) & 0x10:
+            if ticks_diff(deadline, ticks_ms()) <= 0:
+                raise OSError("MFRC522 reset timeout")
+            sleep_ms(1)
+        if self._rreg(0x37) in (0x00, 0xFF):
+            raise OSError("MFRC522 did not respond")
  
     def antenna_on(self, on=True):
  
-        if on and (self._rreg(0x14) & 0x03) != 0x03:
+        if on:
             self._sflags(0x14, 0x03)
         else:
             self._cflags(0x14, 0x03)
@@ -174,10 +184,15 @@ class MFRC522:
         self._wreg(0x0D, 0x07)
         (stat, recv, bits) = self._tocard(0x0C, [mode])
  
-        if (stat != self.OK) | (bits != 0x10):
+        if stat == self.OK and bits != 0x10:
             stat = self.ERR
  
         return stat, bits
+
+    def halt(self):
+        self._wreg(0x0D, 0)
+        frame = [0x50, 0x00]
+        self._tocard(0x0C, frame + self._crc(frame))
   
     def anticoll(self,anticolN):
  
@@ -188,7 +203,7 @@ class MFRC522:
         (stat, recv, bits) = self._tocard(0x0C, ser)
  
         if stat == self.OK:
-            if len(recv) == 5:
+            if len(recv) == 5 and bits == 40:
                 for i in range(4):
                     ser_chk = ser_chk ^ recv[i]
                 if ser_chk != recv[4]:
@@ -199,28 +214,17 @@ class MFRC522:
         return stat, recv
  
     
-    def PcdSelect(self, serNum,anticolN):
-        backData = []
-        buf = []
-        buf.append(anticolN)
-        buf.append(0x70)
-        #i = 0
-        ###xorsum=0;
-        for i in serNum:
-            buf.append(i)
-        #while i<5:
-        #    buf.append(serNum[i])
-        #    i = i + 1
-        pOut = self._crc(buf)
-        buf.append(pOut[0])
-        buf.append(pOut[1])
-        (status, backData, backLen) = self._tocard( 0x0C, buf)
-        if (status == self.OK) and (backLen == 0x18):
-            return  1
-        else:
-            return 0
-    
-    
+    def _select_sak(self, serial, cascade):
+        frame = [cascade, 0x70] + serial
+        status, response, bits = self._tocard(0x0C, frame + self._crc(frame))
+        if status == self.OK and bits == 24 and len(response) == 3:
+            if response[1:] == self._crc(response[:1]):
+                return response[0]
+        return None
+
+    def PcdSelect(self, serNum, anticolN):
+        return int(self._select_sak(serNum, anticolN) is not None)
+
     def SelectTag(self, uid):
         byte5 = 0
         
@@ -247,54 +251,21 @@ class MFRC522:
             
     
     def SelectTagSN(self):
-        valid_uid=[]
-        (status,uid)= self.anticoll(self.PICC_ANTICOLL1)
-        #print("Select Tag 1:",self.tohexstring(uid))
-        if status != self.OK:
-            return  (self.ERR,[])
-        
-        if self.DEBUG:   print("anticol(1) {}".format(uid))
-        if self.PcdSelect(uid,self.PICC_ANTICOLL1) == 0:
-            return (self.ERR,[])
-        if self.DEBUG:   print("pcdSelect(1) {}".format(uid))
-        
-        #check if first byte is 0x88
-        if uid[0] == 0x88 :
-            #ok we have another type of card
-            valid_uid.extend(uid[1:4])
-            (status,uid)=self.anticoll(self.PICC_ANTICOLL2)
-            #print("Select Tag 2:",self.tohexstring(uid))
+        uid = []
+        for cascade in (self.PICC_ANTICOLL1, self.PICC_ANTICOLL2, self.PICC_ANTICOLL3):
+            status, serial = self.anticoll(cascade)
             if status != self.OK:
-                return (self.ERR,[])
-            if self.DEBUG: print("Anticol(2) {}".format(uid))
-            rtn =  self.PcdSelect(uid,self.PICC_ANTICOLL2)
-            if self.DEBUG: print("pcdSelect(2) return={} uid={}".format(rtn,uid))
-            if rtn == 0:
-                return (self.ERR,[])
-            if self.DEBUG: print("PcdSelect2() {}".format(uid))
-            #now check again if uid[0] is 0x88
-            if uid[0] == 0x88 :
-                valid_uid.extend(uid[1:4])
-                (status , uid) = self.anticoll(self.PICC_ANTICOLL3)
-                #print("Select Tag 3:",self.tohexstring(uid))
-                if status != self.OK:
-                    return (self.ERR,[])
-                if self.DEBUG: print("Anticol(3) {}".format(uid))
-                if self.PcdSelect(uid,self.PICC_ANTICOLL3) == 0:
-                    return (self.ERR,[])
-                if self.DEBUG: print("PcdSelect(3) {}".format(uid))
-        valid_uid.extend(uid[0:5])
-        # if we are here than the uid is ok
-        # let's remove the last BYTE whic is the XOR sum
-        
-        return (self.OK , valid_uid[:len(valid_uid)-1])
-        #return (self.OK , valid_uid)
-    
-    
-   
-       
-    
- 
+                return self.ERR, []
+            sak = self._select_sak(serial, cascade)
+            if sak is None:
+                return self.ERR, []
+            if not sak & 0x04:
+                return self.OK, uid + serial[:4]
+            if serial[0] != 0x88:
+                return self.ERR, []
+            uid.extend(serial[1:4])
+        return self.ERR, []
+
     def auth(self, mode, addr, sect, ser):
         return self._tocard(0x0E, [mode, addr] + sect + ser[:4])[0]
     
@@ -342,7 +313,7 @@ class MFRC522:
             return self.ERR
         if len(data) != 16:
             return self.ERR
-        if self.authKeys(uid,absoluteBlock,keyA,keyB) != self.ERR :
+        if self.authKeys(uid,absoluteBlock,keyA,keyB) == self.OK:
             return self.write(absoluteBlock, data)
         return self.ERR
  
@@ -350,7 +321,7 @@ class MFRC522:
         absoluteBlock =  sector * 4 + (block % 4)
         if absoluteBlock > 63 :
             return self.ERR, None
-        if self.authKeys(uid,absoluteBlock,keyA,keyB) != self.ERR :
+        if self.authKeys(uid,absoluteBlock,keyA,keyB) == self.OK:
             return self.read(absoluteBlock)
         return self.ERR, None
  

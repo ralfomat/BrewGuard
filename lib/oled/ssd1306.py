@@ -7,11 +7,8 @@ MicroPython SSD1306 OLED driver, I2C and SPI interfaces.
 """
 
 import time
-# import framebuf
-try:
-    import framebuf
-except:
-    def const(x): return x
+import framebuf
+from micropython import const
 
 
 # register definitions
@@ -110,6 +107,15 @@ class SSD1306:
     def text(self, string, x, y, col=1):
         self.framebuf.text(string, x, y, col)
 
+    def hline(self, x, y, width, col):
+        self.framebuf.hline(x, y, width, col)
+
+    def rect(self, x, y, width, height, col):
+        self.framebuf.rect(x, y, width, height, col)
+
+    def fill_rect(self, x, y, width, height, col):
+        self.framebuf.fill_rect(x, y, width, height, col)
+
 
 class SSD1306_I2C(SSD1306):
     def __init__(self, width, height, i2c, addr=0x3c, external_vcc=False):
@@ -123,18 +129,24 @@ class SSD1306_I2C(SSD1306):
         # buffer).
         self.buffer = bytearray(((height // 8) * width) + 1)
         self.buffer[0] = 0x40  # Set first byte of data buffer to Co=0, D/C=1
-        self.framebuf = framebuf.FrameBuffer1(memoryview(self.buffer)[1:], width, height)
+        self.framebuf = framebuf.FrameBuffer(
+            memoryview(self.buffer)[1:], width, height, framebuf.MONO_VLSB
+        )
         super().__init__(width, height, external_vcc)
 
     def write_cmd(self, cmd):
         self.temp[0] = 0x80  # Co=1, D/C#=0
         self.temp[1] = cmd
-        self.i2c.writeto(self.addr, self.temp)
+        self._write(self.temp)
+
+    def _write(self, data):
+        if self.i2c.writeto(self.addr, data) != len(data):
+            raise OSError("Incomplete SSD1306 transfer")
 
     def write_framebuf(self):
         # Blast out the frame buffer using a single I2C transaction to support
         # hardware I2C interfaces.
-        self.i2c.writeto(self.addr, self.buffer)
+        self._write(self.buffer)
 
     def poweron(self):
         pass
@@ -151,7 +163,7 @@ class SSD1306_SPI(SSD1306):
         self.res = res
         self.cs = cs
         self.buffer = bytearray((height // 8) * width)
-        self.framebuf = framebuf.FrameBuffer1(self.buffer, width, height)
+        self.framebuf = framebuf.FrameBuffer(self.buffer, width, height, framebuf.MONO_VLSB)
         super().__init__(width, height, external_vcc)
 
     def write_cmd(self, cmd):

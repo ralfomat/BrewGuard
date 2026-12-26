@@ -1,4 +1,4 @@
-import os
+from storage import write_snapshot
 
 
 class User:
@@ -7,96 +7,74 @@ class User:
         self.coffee_count = coffee_count
         self.privileges = privileges
 
-    def increment_coffee_count(self):
-        self.coffee_count += 1
-
-    def reset_coffee_count(self):
-        self.coffee_count = 0
-
 
 class UserManager:
-    users = {}
     USERS_FILE = "users.txt"
-    TEMP_FILE = "users.tmp"
 
-    @classmethod
-    def is_id_in_users_file(cls, user_id):
-        return user_id in cls.users
+    def __init__(self):
+        self.users = {}
 
-    @classmethod
-    def add_user(cls, rf_id, privileges):
-        if rf_id in cls.users:
-            raise ValueError("Fehler: Benutzer-ID {} existiert bereits.".format(rf_id))
+    def add_user(self, rf_id, privileges):
+        if rf_id in self.users:
+            raise ValueError("User already exists")
+        if privileges not in ("admin", "user"):
+            raise ValueError("Invalid user role")
 
-        new_user = User(rf_id, 0, privileges)
-        cls.users[rf_id] = new_user
-        cls.save_users()
-        return "Benutzer-ID {} erfolgreich hinzugefügt.".format(rf_id)
-
-    @classmethod
-    def load_users(cls):
-        cls.users.clear()
-
+        user = User(rf_id, 0, privileges)
+        self.users[rf_id] = user
         try:
-            with open(cls.USERS_FILE, "r") as f:
-                for line_number, line in enumerate(f, 1):
-                    line = line.strip()
-
-                    if not line:
-                        continue
-
-                    try:
-                        rf_id, coffee_count, privileges = line.split(",")
-                        rf_id = int(rf_id)
-                        coffee_count = int(coffee_count)
-
-                        if privileges not in ("user", "admin"):
-                            raise ValueError("invalid privileges")
-
-                        cls.users[rf_id] = User(rf_id, coffee_count, privileges)
-
-                    except (ValueError, TypeError):
-                        print(
-                            "Invalid users.txt entry in line {}: {}".format(
-                                line_number, line
-                            )
-                        )
-
+            self.save_users()
         except OSError:
-            print("Error loading users file")
+            del self.users[rf_id]
+            raise
+        return user
 
-    @classmethod
-    def save_users(cls):
+    def load_users(self):
+        users = {}
         try:
-            with open(cls.TEMP_FILE, "w") as f:
-                for user in cls.users.values():
-                    f.write(
-                        "{},{},{}\n".format(
-                            user.rf_id,
-                            user.coffee_count,
-                            user.privileges
-                        )
-                    )
-
-            # Best-effort atomic-style replacement for MicroPython filesystems.
-            try:
-                os.remove(cls.USERS_FILE)
-            except OSError:
-                pass
-
-            os.rename(cls.TEMP_FILE, cls.USERS_FILE)
-
+            with open(self.USERS_FILE) as file:
+                for line_number, line in enumerate(file, 1):
+                    if not line.strip():
+                        continue
+                    try:
+                        rf_id, count, role = line.strip().split(",")
+                        rf_id, count = int(rf_id), int(count)
+                        if rf_id < 0 or rf_id in users or count < 0 or role not in ("user", "admin"):
+                            raise ValueError("Invalid user record")
+                    except ValueError:
+                        # A partial load would erase rejected records at the next save.
+                        raise OSError("Invalid users.txt entry in line {}".format(line_number))
+                    users[rf_id] = User(rf_id, count, role)
         except OSError as exc:
-            print("Error saving users:", exc)
+            if not exc.args or exc.args[0] != 2:  # ENOENT on CPython and MicroPython
+                raise
+        self.users = users
 
-            try:
-                os.remove(cls.TEMP_FILE)
-            except OSError:
-                pass
+    def save_users(self):
+        write_snapshot(
+            self.USERS_FILE,
+            ("{},{},{}\n".format(user.rf_id, user.coffee_count, user.privileges)
+             for user in self.users.values()),
+        )
 
-    @classmethod
-    def get_user(cls, rf_id):
-        return cls.users.get(rf_id)
+    def get_user(self, rf_id):
+        return self.users.get(rf_id)
 
+    def record_brew(self, user):
+        user.coffee_count += 1
+        try:
+            self.save_users()
+        except OSError:
+            user.coffee_count -= 1
+            raise
 
-UserManager.load_users()
+    def reset_counts(self, users):
+        old_counts = [(user, user.coffee_count) for user in users]
+        for user, _ in old_counts:
+            user.coffee_count = 0
+        try:
+            self.save_users()
+        except OSError:
+            for user, count in old_counts:
+                user.coffee_count = count
+            raise

@@ -1,6 +1,7 @@
 from machine import Pin, I2C
-from oled import Write, GFX, SSD1306_I2C
-from oled.fonts import ubuntu_mono_15, ubuntu_mono_20
+from .gfx import GFX
+from .ssd1306 import SSD1306_I2C
+from .write import Write
 
 
 ########################################################################
@@ -19,8 +20,10 @@ class Oled_i2c:
         self.fonts = {}
 
     # ----------------------------------------------------------------------
-    def write(self, text, pos, font=ubuntu_mono_15):
-        """"""
+    def write(self, text, pos, font=None):
+        if font is None:
+            from .fonts import ubuntu_mono_15
+            font = ubuntu_mono_15
 
         if font.__name__ in self.fonts:
             self.fonts[font.__name__].text(text, *pos)

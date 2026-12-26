@@ -1,26 +1,42 @@
+from utime import ticks_diff, ticks_ms
+
+import board
 from mfrc522 import MFRC522
 
 
 class RFIDReader:
-    def __init__(self, config):
+    REMOVAL_MS = 250
+
+    def __init__(self):
         self.rfid = MFRC522(
-            spi_id=0,
-            sck=config["RFID_SCK"],
-            miso=config["RFID_MISO"],
-            mosi=config["RFID_MOSI"],
-            cs=config["RFID_CS"],
-            rst=config["RFID_RST"]
+            spi_id=board.RFID_SPI, sck=board.RFID_SCK, miso=board.RFID_MISO,
+            mosi=board.RFID_MOSI, cs=board.RFID_CS, rst=board.RFID_RST,
         )
-        print("RFID Reader initialized")
+        self.present = None
+        self.empty_since = None
 
-    async def read_card(self):
-        # MFRC522 is initialized once in its constructor.
-        card_status, _ = self.rfid.request(self.rfid.REQIDL)
+    def read_card(self):
+        # Wake halted tags so a tag held on the antenna remains detectable.
+        status, _ = self.rfid.request(self.rfid.REQALL)
+        if status == self.rfid.NOTAGERR:
+            now = ticks_ms()
+            if self.empty_since is None:
+                self.empty_since = now
+            elif ticks_diff(now, self.empty_since) >= self.REMOVAL_MS:
+                self.present = None
+            return None
 
-        if card_status == self.rfid.OK:
-            card_status, card_id = self.rfid.SelectTagSN()
+        self.empty_since = None
+        if status != self.rfid.OK:
+            return None
 
-            if card_status == self.rfid.OK:
-                return int.from_bytes(bytes(card_id), "little", False)
+        status, uid = self.rfid.SelectTagSN()
+        if status != self.rfid.OK:
+            return None
 
-        return None
+        self.rfid.halt()
+        card_id = int.from_bytes(bytes(uid), "little")
+        if card_id == self.present:
+            return None
+        self.present = card_id
+        return card_id
