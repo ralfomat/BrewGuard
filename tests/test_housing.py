@@ -15,7 +15,8 @@ CASE = ROOT / "hardware" / "enclosure" / "p1s"
 SMD = CASE / "SMD-430753034832"
 PCB = ROOT / "hardware" / "pcb"
 PARTS = {"Unterteil": "base", "Steckdeckel": "lid", "Tasterkappe": "key",
-         "RFID-Halteclip": "retainer", "Tasterachse WS-TASV": "plunger"}
+         "RFID-Halteclip": "retainer", "Tasterachse WS-TASV": "plunger",
+         "J3-Einsatz": "guide"}
 
 
 def fabrication(archive, offset_x, offset_y):
@@ -37,7 +38,7 @@ def fabrication(archive, offset_x, offset_y):
                     for x, y in re.findall(r"X([\d.]+)Y-([\d.]+)", data)]
 
         mounts = holes("-NPTH.drl", "0.0866")
-        pins = holes("-PTH.drl", "0.0320") if archive.startswith("keypad/") else []
+        pins = holes("-PTH.drl", "0.0320" if archive.startswith("keypad/") else "0.0551")
         return mounts, pins
 
 
@@ -92,17 +93,31 @@ class HousingTests(unittest.TestCase):
 
     def test_print_placement(self):
         self.load_plate(CASE / "BrewGuard-P1S.3mf")
-        self.check_placement({"base": 1, "lid": 1, "key": 3, "retainer": 2})
+        self.check_placement({"base": 1, "lid": 1, "key": 3, "retainer": 2, "guide": 1})
 
     def test_smd_plates(self):
         for name, expected in [
             ("Tasterachsen-3x.3mf", {"plunger": 3}),
-            ("BrewGuard-P1S-SMD.3mf", {"base": 1, "lid": 1, "plunger": 3, "retainer": 2}),
+            ("BrewGuard-P1S-SMD.3mf",
+             {"base": 1, "lid": 1, "plunger": 3, "retainer": 2, "guide": 1}),
         ]:
             with self.subTest(plate=name):
                 self.load_plate(SMD / name)
                 self.check_placement(expected)
                 self.check_meshes()
+
+    def test_tl6100d_cap_travel(self):
+        self.load_plate(CASE / "BrewGuard-P1S.3mf")
+        key = [(math.hypot(x - 4.3, y - 4.3), z) for x, y, z in self.points["key"]]
+        flange = max(z for r, z in key if r > 4.29)
+        pocket = min(z for r, z in key if r < 2)
+        self.assertAlmostEqual(min(r for r, z in key if z < pocket), 2.1, delta=0.01)
+        self.assertAlmostEqual(max(r for r, z in key if z > flange), 3.16, places=4)
+        # 10 mm TL6100D with a 3 mm actuator and 0.5 mm stroke.
+        free = 9.2 - flange + pocket - 10
+        self.assertAlmostEqual(free, 0.4, places=4)
+        self.assertGreater(max(z for r, z in key) - flange - 2.8 - free - 0.5, 0)
+        self.assertGreater(9.2 - flange - free - 0.5, 3.65)
 
     def test_wurth_plunger_travel(self):
         self.load_plate(SMD / "BrewGuard-P1S-SMD.3mf")
@@ -138,11 +153,34 @@ class HousingTests(unittest.TestCase):
             for axis in zip(*vertices):
                 self.assertAlmostEqual(max(axis) - min(axis), 2 * radius, delta=0.04)
 
-        main, _ = fabrication("mainboard/Coffee-Guard gerber.zip", 10.6, 85)
+        main, j3 = fabrication("mainboard/Coffee-Guard gerber.zip", 33.7148, 83.8)
         keyboard, pins = fabrication("keypad/keyboard-B_Cu.zip", 14, 45)
         self.assertEqual((len(main), len(keyboard), len(pins)), (4, 4, 12))
         for center in main:
             ring(self.points["base"], center, 7.6, 0.825)
+        # Center the actual 5 mm terminal on the middle 5.08 mm PCB pad.
+        self.assertEqual(len(j3), 3)
+        guide = [(x + 80.4, y + 72.6, z) for x, y, z in self.points["guide"]]
+        self.assertAlmostEqual(max(z for x, y, z in guide), 19.8, places=4)
+        rear = {tuple(round(v, 2) for v in p) for p in self.points["base"]}
+        for (px, py), x in zip(sorted(j3), (75.4, 80.4, 85.4)):
+            self.assertAlmostEqual(px, x, delta=0.09)
+            self.assertAlmostEqual(py, 78.2882, delta=0.01)
+            for z in (0, 1.8):
+                ring(guide, (x, 78.2882), z, 1.7)
+            for y in (84.4, 88):
+                for dx in (-2, 2):
+                    for z in (10.55, 16.45):
+                        self.assertIn((x + dx, y, z), rear)
+        # Blind M2 pilot holes behind the recessed USB-C flange.
+        ports = [(x, z, y) for x, y, z in self.points["base"]]
+        for x in (13.6, 29.6):
+            for y in (81.1, 86.4):
+                ring(ports, (x, 15), y, 0.825)
+        # The integral apron slides inside the rear opening of the J3 guide.
+        apron = [(x, y, 42.8 - z) for x, y, z in lid if z > 18]
+        self.assertAlmostEqual(min(z for x, y, z in apron) - 21.8, 0.35, places=4)
+        self.assertTrue(all(71.8 < x < 89 and y >= 86 for x, y, z in apron))
         for center in keyboard:
             ring(lid, center, 12, 0.825)
         # Each switch has four pins on a 7.62 x 5.08 mm rectangle.

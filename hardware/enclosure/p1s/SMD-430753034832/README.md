@@ -1,8 +1,9 @@
 # Tasterachsen für Würth WS-TASV 430753034832
 
 Für Hoch, Runter und OK je eine identische Achse drucken. Die Kappe,
-der Haltebund und der Druckfuß bilden ein Teil. Der bestehende Deckel
-und die Tasterpositionen bleiben unverändert. Vorausgesetzt ist die
+der Haltebund und der Druckfuß bilden ein Teil. Die Komplettplatte enthält
+denselben [Deckel mit J3-Blende und Klemmeneinsatz](../README.md) wie die
+THT-Version. Die Tasterpositionen bleiben unverändert. Vorausgesetzt ist die
 vorhandene SMD-Platine mit 9,2 mm Abstand zwischen Platinenoberseite
 und Deckelinnenseite. Die THT-Platine v0.1 im Repository hat andere Lötflächen.
 
@@ -21,7 +22,7 @@ mit der kleinen Kontaktfläche auf dem Bett lassen. Mit 0,4-mm-Düse,
 Für die drei Einzelachsen wurde ein 3 mm breiter Außenrand mit 0,1 mm
 Abstand verwendet. Die Schätzung beträgt 1,27 g PETG und 16 Minuten
 inklusive Vorbereitung. Für die komplette Platte mit automatischem Rand
-beträgt sie 95 g und 2 h 50 min. Beide Varianten wurden in Bambu Studio
+beträgt sie 99 g und 3 h 05 min. Beide Varianten wurden in Bambu Studio
 ohne Warnungen geslicet.
 
 ## Montage und Passprobe

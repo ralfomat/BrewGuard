@@ -1,33 +1,93 @@
-## BrewGuard
+# BrewGuard
 
-BrewGuard is a Smart Coffee Access & Analytics System. A solution that transforms regular coffee machines into smart, trackable brewing stations using RFID authentication and real-time monitoring. This system combines hardware and software components to manage coffee machine access and track usage.
+BrewGuard adds RFID access and per-user brew counts to a coffee machine. A
+Raspberry Pi Pico runs the MicroPython firmware and controls a relay for the
+machine's low-voltage input. An OLED and three buttons let users start a brew
+and administrators manage tags and counters.
 
-## Key Features
+[Quick Start](#quick-start) · [Print Files](#print-files-for-the-bambu-lab-p1s) ·
+[PCB Design](#pcb-design) · [Licensing](#licensing)
 
-- RFID tag identification for coffee machine access
-- User permission management and access tracking
-- Support for multiple RFID tags and users
-- User based tracking of coffee consumption
+![Assembled BrewGuard enclosure with an OLED display and three buttons](docs/assembly/Montiert.png)
 
+## Quick Start
 
+You need a Raspberry Pi Pico, an MFRC522/RC522 reader and compatible RFID tags,
+a 128 × 64 I²C SSD1306 OLED, three momentary buttons, and the BrewGuard
+mainboard or equivalent low-voltage relay circuit.
 
-## Technical Stack
+### 1. Connect the hardware
 
-**Hardware**
+The table uses Pico GPIO numbers (GP), as defined in
+[`firmware/board.py`](firmware/board.py).
 
-- RaspberryPi Pico based RFID reader integration
-- Coffee machine interface with Relay output
-- 0.96" OLED Display
-- Responsive UI
+| Function | Connection |
+|---|---|
+| SSD1306, address `0x3C` | I²C0, SDA GP16 and SCL GP17 |
+| MFRC522 | SPI0, SCK GP2, MISO GP4, MOSI GP7, CS (often marked SDA) GP5, and RST GP18 |
+| Up, OK, Down | GP12, GP11, and GP10, each switched to GND |
+| Relay driver | GP22, active high |
 
-**Software**
+Use a shared ground and power the RC522 from 3.3 V. Verify that the OLED's
+SDA and SCL pull-ups are to 3.3 V before connecting them to the Pico. The
+v0.1 mainboard supplies the OLED from USB VBUS, so the module's actual I²C
+levels depend on its pull-ups. Leave the coffee machine disconnected while
+setting up the Pico. [Pico datasheet](https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf)
 
-- Firmware written in MicroPython
-- PCBs designed in KICAD
+### 2. Install MicroPython and upload BrewGuard
 
+1. If MicroPython is missing, download the UF2 for your exact Pico model.
+   Hold **BOOTSEL** while connecting the Pico over USB, then copy the UF2 to
+   the drive that appears. The Pico reboots after the copy.
+   [MicroPython downloads](https://micropython.org/download/)
+2. Open the repository root in VS Code with the MicroPico extension. On an
+   existing installation, back up `users.txt` and `brew_time.txt` first.
+3. Run **MicroPico: Upload Project to Board** from the Command Palette.
+   The project's sync folder is `firmware/`. On the Pico, confirm that
+   `main.py` is at the device root and the OLED library is under `/lib/oled/`.
+   [MicroPico documentation](https://github.com/paulober/MicroPico)
 
-This project is perfect for offices, shared workspaces, and environments where coffee consumption tracking and access control are essential.
+### 3. Register the first admin tag
 
+Close the MicroPico serial console to free the USB serial port. From a terminal
+in the repository root, install [mpremote](https://docs.micropython.org/en/latest/reference/mpremote.html)
+and copy the [setup script](tools/diagnostics/setup_admin.py) to the Pico.
+
+```sh
+python -m pip install mpremote
+mpremote fs cp tools/diagnostics/setup_admin.py :setup_admin.py + repl
+```
+
+In the Pico console, press **Ctrl-C** if BrewGuard is running, then enter
+these two lines at the `>>>` prompt.
+
+```python
+import setup_admin
+setup_admin.setup_admin()
+```
+
+Hold the admin tag over the reader when prompted. The script prints its decimal
+ID. Type **YES** to create the admin record at a brew count of zero in
+`users.txt`. Existing users are preserved. If an admin already exists, use
+that admin tag. Leave the console with **Ctrl-]**, remove the tag, and reset
+the Pico. [Device data guide](data/README.md)
+
+### 4. Set the brew duration and make the first coffee
+
+1. Wait until the OLED shows **Ready**, then hold the admin tag over the
+   reader. On the **Admin** screen, select **Admin tools**, then **Brew time**.
+   Use Up and Down to set the relay pulse duration required by your machine,
+   and press OK to save.
+2. With the coffee machine still disconnected, exit the admin tools and select
+   **Brew coffee** to check that the relay turns off at the end of the
+   countdown. This dry run increments the admin counter. Remove the tag briefly
+   before scanning it again.
+3. Connect the verified low-voltage control input and prepare the coffee machine.
+   Scan the admin tag again, select **Brew coffee**, and press OK. When the
+   OLED shows **Done**, the relay pulse has finished and the brew count has
+   been saved.
+4. To register another tag, choose **Admin tools → Add user** and present
+   that tag. A regular user can then scan their tag and press OK to brew.
 
 ## Repository Layout
 
@@ -41,22 +101,27 @@ This project is perfect for offices, shared workspaces, and environments where c
 | [`tests/`](tests/) | Firmware and enclosure checks |
 | [`tools/diagnostics/`](tools/diagnostics/) | Standalone button diagnostics |
 | [`data/`](data/) | Setup instructions for local RFID user and brew duration files |
-| [`archive/`](archive/) | Earlier firmware and enclosure designs |
 
 ## Enclosure and 3D Views
 
 The freestanding enclosure measures **108 × 88 × 42.8 mm**, excluding the
 protruding buttons. The press-fit lid holds the 0.96-inch OLED display, three
 button plungers for Up, Down, and OK, and the RC522 module beneath the marked
-RFID scan area. The base houses the mainboard and Raspberry Pi Pico.
+RFID scan area. Both the screw-mounted USB-C power breakout and the three
+J3 wire entries face the rear. The lid covers the screw access recess when
+closed. Lift it off to reach the three terminal screws through the slide-in
+guide. The Pico's own USB port is internal, so complete USB setup before
+installing the mainboard.
 
-![Assembled BrewGuard enclosure with an OLED display and three buttons](docs/assembly/Montiert.png)
+[Rear view](docs/assembly/Rueckseite.png) ·
+[Terminal access with the lid removed](docs/assembly/Anschluesse.png)
 
 [Interactive 3D viewer (HTML file)](docs/assembly/BrewGuard.html) ·
 [3D model (GLB)](docs/assembly/BrewGuard.glb) ·
 [Circuit board overview](docs/assembly/Platinen.png)
 
-Download the HTML file and open it locally in a browser to rotate and zoom the model.
+Download the HTML file and open it locally to switch between the E-Switch
+through-hole keypad and the Würth SMD version. The GLB shows the E-Switch version.
 
 | Interior View | Exploded View |
 |---|---|
@@ -66,44 +131,29 @@ Download the HTML file and open it locally in a browser to rotate and zoom the m
 
 | Build Plate | Parts | PETG | Estimated Print Time |
 |---|---|---:|---:|
-| [Complete enclosure for the through-hole keypad](hardware/enclosure/p1s/BrewGuard-P1S.3mf) | Base, lid, three button caps, and two RC522 retaining clips | Approx. 95 g | 2 h 49 min |
-| [Complete enclosure for the SMD keypad](hardware/enclosure/p1s/SMD-430753034832/BrewGuard-P1S-SMD.3mf) | Base, lid, three SMD button plungers, and two RC522 retaining clips | Approx. 95 g | 2 h 50 min |
+| [Complete enclosure for the TL6100DF130QP keypad](hardware/enclosure/p1s/BrewGuard-P1S.3mf) | Base, lid, J3 guide, three hollow caps, and two RC522 clips | Approx. 99 g | 3 h 03 min |
+| [Complete enclosure for the SMD keypad](hardware/enclosure/p1s/SMD-430753034832/BrewGuard-P1S-SMD.3mf) | Base, lid, J3 guide, three SMD plungers, and two RC522 clips | Approx. 99 g | 3 h 05 min |
 | [SMD button plungers for the existing lid](hardware/enclosure/p1s/SMD-430753034832/Tasterachsen-3x.3mf) | Three identical plungers | Approx. 1.27 g | 16 min |
 
 Bambu Studio estimates use a P1S with a 0.4 mm nozzle, a 0.20 mm layer height,
 and no supports. The 3MF files include the part geometry and build plate layout.
 [Printing and assembly guide](hardware/enclosure/p1s/README.md)
 
+**Check the keypad before ordering boards.** The TL6100DF130QP caps fit a
+10 mm actuator height. The v0.1 keypad uses the correct 7.62 × 5.08 mm pin
+spacing, but its 0.813 mm drills are smaller than the 0.95 ± 0.05 mm holes
+in the [E-Switch layout](https://sten-eswitch-13110800-production.s3.amazonaws.com/system/asset/product_line/data_sheet/172/TL6100.pdf#page=2).
+
 
 ## PCB Design
 
-![Coffee-Guard PCB](https://github.com/user-attachments/assets/fa5381da-e028-4d2a-90a4-283047aab0d7)
+![BrewGuard mainboard](hardware/pcb/mainboard/Coffee-Guard%20PCB.png)
 BrewGuard Mainboard v0.1
 
-![keyboard](https://github.com/user-attachments/assets/8c86f01f-7387-4c70-9dcd-54cfc227dfe8)
+![BrewGuard keypad](hardware/pcb/keypad/keyboard.png)
 BrewGuard Keyboard v0.1
 
-## Firmware 0.4.0
-
-The firmware runs on a Raspberry Pi Pico with MicroPython. Upload the contents of
-[`firmware/`](firmware/) to the Pico so that `main.py` is at the device root
-and the OLED library is under `/lib/oled/`. This repository sets
-`micropico.syncFolder` to `firmware` for the MicroPico project upload.
-
-Before updating, back up the Pico's `users.txt` and `brew_time.txt`. For a new
-device, create the files using the [device data guide](data/README.md), then copy
-them separately to the device root.
-
-| Function | Connection |
-|---|---|
-| SSD1306, address 0x3C | I²C0, SDA GP16, SCL GP17 |
-| MFRC522 | SPI0, SCK GP2, MISO GP4, MOSI GP7, CS GP5, RST GP18 |
-| Up, OK, Down | GP12, GP11, and GP10, each switched to GND |
-| Relay | GP22, active high |
-
-Tap an RFID tag to start a user session, then press OK to start brewing. An
-admin tag also gives access to user management, brew counters, and the brew
-duration setting.
+## Firmware Data and Testing
 
 Each line in `users.txt` contains a decimal tag ID, a brew count, and a role
 (`admin` or `user`), separated by commas. If a tag ID is duplicated or a record
@@ -116,3 +166,9 @@ Run the host tests with `py -B -m unittest discover -s tests -v`. The tests
 check the firmware and compare the 3MF build plate with the STL files and drill
 data for both PCBs. On the assembled device, check cold boot, RFID read range,
 the relay pulse, button travel, and recovery after a bus error.
+
+## Licensing
+
+A project-wide license for the BrewGuard firmware, hardware, and documentation
+is pending. See the [third-party notices](THIRD_PARTY_NOTICES.md) for bundled
+code and assets.
