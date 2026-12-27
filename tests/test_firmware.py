@@ -82,10 +82,11 @@ def load_firmware():
         "micropython": types.SimpleNamespace(const=lambda x: x),
         "framebuf": types.SimpleNamespace(FrameBuffer=FrameBuffer, MONO_VLSB=0),
     }
-    lib = str(Path(__file__).resolve().parents[1] / "lib")
+    firmware_dir = Path(__file__).resolve().parents[1] / "firmware"
+    firmware_paths = [str(firmware_dir), str(firmware_dir / "lib")]
     with (patch.dict(sys.modules, stubs),
           patch.object(os, "uname", lambda: ("rp2",), create=True),
-          patch.object(sys, "path", [lib] + sys.path)):
+          patch.object(sys, "path", firmware_paths + sys.path)):
         main = importlib.import_module("main")
         return main, sys.modules["mfrc522"].MFRC522
 

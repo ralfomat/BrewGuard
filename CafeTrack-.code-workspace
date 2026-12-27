@@ -9,6 +9,8 @@
 		}
 	],
 	"settings": {
-		"python.languageServer": "Jedi"
+		"python.languageServer": "Jedi",
+		"micropico.syncFolder": "firmware",
+		"micropico.pyIgnore": "lib/.micropico,lib/.vscode,lib/micropython_oled-1.13.dist-info,lib/oled/examples,lib/oled/fonts/gen.py"
 	}
 }

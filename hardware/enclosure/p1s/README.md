@@ -1,6 +1,6 @@
 # BrewGuard für den Bambu Lab P1S
 
-[Drehbare 3D-Ansicht im Browser](Ansicht/BrewGuard.html) · [GLB-Modell](Ansicht/BrewGuard.glb) · [Durchsicht](Ansicht/Durchsicht.png) · [Explosionsansicht](Ansicht/Explosion.png)
+[Drehbare 3D-Ansicht im Browser](../../../docs/assembly/BrewGuard.html) · [GLB-Modell](../../../docs/assembly/BrewGuard.glb) · [Durchsicht](../../../docs/assembly/Durchsicht.png) · [Explosionsansicht](../../../docs/assembly/Explosion.png)
 
 Die HTML-Datei lokal in einem Browser mit WebGL 2 öffnen. Die Baugruppe
 verwendet die Druckgeometrien der SMD-Version. Die Elektronik ist vereinfacht

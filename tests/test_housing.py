@@ -11,9 +11,9 @@ from xml.etree import ElementTree
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CASE = ROOT / "Housing" / "P1S"
+CASE = ROOT / "hardware" / "enclosure" / "p1s"
 SMD = CASE / "SMD-430753034832"
-PCB = ROOT / "BrewGuard PCB"
+PCB = ROOT / "hardware" / "pcb"
 PARTS = {"Unterteil": "base", "Steckdeckel": "lid", "Tasterkappe": "key",
          "RFID-Halteclip": "retainer", "Tasterachse WS-TASV": "plunger"}
 
@@ -37,7 +37,7 @@ def fabrication(archive, offset_x, offset_y):
                     for x, y in re.findall(r"X([\d.]+)Y-([\d.]+)", data)]
 
         mounts = holes("-NPTH.drl", "0.0866")
-        pins = holes("-PTH.drl", "0.0320") if "Keyboard" in archive else []
+        pins = holes("-PTH.drl", "0.0320") if archive.startswith("keypad/") else []
         return mounts, pins
 
 
@@ -138,8 +138,8 @@ class HousingTests(unittest.TestCase):
             for axis in zip(*vertices):
                 self.assertAlmostEqual(max(axis) - min(axis), 2 * radius, delta=0.04)
 
-        main, _ = fabrication("CoffeGuard Mainboard/Coffee-Guard gerber.zip", 10.6, 85)
-        keyboard, pins = fabrication("Keyboard/keyboard-B_Cu.zip", 14, 45)
+        main, _ = fabrication("mainboard/Coffee-Guard gerber.zip", 10.6, 85)
+        keyboard, pins = fabrication("keypad/keyboard-B_Cu.zip", 14, 45)
         self.assertEqual((len(main), len(keyboard), len(pins)), (4, 4, 12))
         for center in main:
             ring(self.points["base"], center, 7.6, 0.825)

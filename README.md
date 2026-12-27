@@ -29,34 +29,50 @@ BrewGuard is a Smart Coffee Access & Analytics System. A solution that transform
 This project is perfect for offices, shared workspaces, and environments where coffee consumption tracking and access control are essential.
 
 
-## Gehäuse und 3D-Ansichten
+## Repository Layout
 
-Das freistehende Gehäuse misst **108 × 88 × 42,8 mm** ohne Tasterüberstand.
-Der Steckdeckel trägt das 0,96-Zoll-OLED, die drei Tasterachsen für Hoch,
-Runter und OK sowie das RC522-Modul unter der markierten Lesefläche.
-Im Unterteil sitzen das Mainboard und der Raspberry Pi Pico.
-
-![Zusammengebautes BrewGuard-Gehäuse mit OLED und drei Tastern](Housing/P1S/Ansicht/Montiert.png)
-
-[Drehbare 3D-Ansicht (HTML)](Housing/P1S/Ansicht/BrewGuard.html) ·
-[3D-Modell (GLB)](Housing/P1S/Ansicht/BrewGuard.glb) ·
-[Alle Platinen im Überblick](Housing/P1S/Ansicht/Platinen.png)
-
-| Innenansicht | Explosionsansicht |
+| Directory | Contents |
 |---|---|
-| ![Transparentes Gehäuse mit eingebauten Platinen](Housing/P1S/Ansicht/Durchsicht.png) | ![Deckel, Display, Tasterachsen, Platinen und Unterteil in Explosionsansicht](Housing/P1S/Ansicht/Explosion.png) |
+| [`firmware/`](firmware/) | MicroPython application and OLED library for the Raspberry Pi Pico |
+| [`hardware/pcb/`](hardware/pcb/) | KiCad projects and fabrication files for the mainboard and keypad |
+| [`hardware/enclosure/`](hardware/enclosure/) | Enclosure CAD, print files, and assembly guides |
+| [`hardware/reference/`](hardware/reference/) | Mechanical reference model for the RC522 module |
+| [`docs/assembly/`](docs/assembly/) | Assembly images, interactive 3D viewer, and GLB model |
+| [`tests/`](tests/) | Firmware and enclosure checks |
+| [`tools/diagnostics/`](tools/diagnostics/) | Standalone button diagnostics |
+| [`data/`](data/) | Device setup files for RFID users and brew duration |
+| [`archive/`](archive/) | Earlier firmware and enclosure designs |
 
-### Druckdateien für den Bambu Lab P1S
+## Enclosure and 3D Views
 
-| Druckplatte | Bestückung | PETG | Geschätzte Zeit |
+The freestanding enclosure measures **108 × 88 × 42.8 mm**, excluding the
+protruding buttons. The press-fit lid holds the 0.96-inch OLED display, three
+button plungers for Up, Down, and OK, and the RC522 module beneath the marked
+RFID scan area. The base houses the mainboard and Raspberry Pi Pico.
+
+![Assembled BrewGuard enclosure with an OLED display and three buttons](docs/assembly/Montiert.png)
+
+[Interactive 3D viewer (HTML file)](docs/assembly/BrewGuard.html) ·
+[3D model (GLB)](docs/assembly/BrewGuard.glb) ·
+[Circuit board overview](docs/assembly/Platinen.png)
+
+Download the HTML file and open it locally in a browser to rotate and zoom the model.
+
+| Interior View | Exploded View |
+|---|---|
+| ![Transparent enclosure showing the installed circuit boards](docs/assembly/Durchsicht.png) | ![Exploded view of the lid, display, button plungers, circuit boards, and base](docs/assembly/Explosion.png) |
+
+### Print Files for the Bambu Lab P1S
+
+| Build Plate | Parts | PETG | Estimated Print Time |
 |---|---|---:|---:|
-| [Komplettgehäuse für THT-Tastatur](Housing/P1S/BrewGuard-P1S.3mf) | Unterteil, Deckel, drei THT-Tasterkappen, zwei RC522-Halteclips | ca. 95 g | 2 h 49 min |
-| [Komplettgehäuse für SMD-Tastatur](Housing/P1S/SMD-430753034832/BrewGuard-P1S-SMD.3mf) | Unterteil, Deckel, drei SMD-Tasterachsen, zwei RC522-Halteclips | ca. 95 g | 2 h 50 min |
-| [Drei SMD-Tasterachsen für den vorhandenen Deckel](Housing/P1S/SMD-430753034832/Tasterachsen-3x.3mf) | Drei identische Achsen | ca. 1,27 g | 16 min |
+| [Complete enclosure for the through-hole keypad](hardware/enclosure/p1s/BrewGuard-P1S.3mf) | Base, lid, three button caps, and two RC522 retaining clips | Approx. 95 g | 2 h 49 min |
+| [Complete enclosure for the SMD keypad](hardware/enclosure/p1s/SMD-430753034832/BrewGuard-P1S-SMD.3mf) | Base, lid, three SMD button plungers, and two RC522 retaining clips | Approx. 95 g | 2 h 50 min |
+| [SMD button plungers for the existing lid](hardware/enclosure/p1s/SMD-430753034832/Tasterachsen-3x.3mf) | Three identical plungers | Approx. 1.27 g | 16 min |
 
-Die Schätzungen stammen aus Bambu Studio mit P1S, 0,4-mm-Düse,
-0,20 mm Schichthöhe und ohne Stützmaterial. Die 3MF-Dateien enthalten
-Geometrie und Platzierung. [Druck- und Montageanleitung](Housing/P1S/README.md)
+Bambu Studio estimates use a P1S with a 0.4 mm nozzle, a 0.20 mm layer height,
+and no supports. The 3MF files include the part geometry and build plate layout.
+[Printing and assembly guide](hardware/enclosure/p1s/README.md)
 
 
 ## PCB Design
@@ -69,31 +85,34 @@ BrewGuard Keyboard v0.1
 
 ## Firmware 0.4.0
 
-Die Firmware läuft auf dem Raspberry Pi Pico mit MicroPython. Auf das Gerät
-gehören `main.py`, `board.py`, `buttons.py`, `menu.py`, `relay.py`,
-`rfid_reader.py`, `mfrc522.py`, `storage.py`, `user_manager.py` und der
-Ordner `lib/oled/` in derselben Struktur wie im Repository. Vor dem Update
-`users.txt` und `brew_time.txt` vom Pico sichern und am Gerät behalten.
+The firmware runs on a Raspberry Pi Pico with MicroPython. Upload the contents of
+[`firmware/`](firmware/) to the Pico so that `main.py` is at the device root
+and the OLED library is under `/lib/oled/`. This repository sets
+`micropico.syncFolder` to `firmware` for the MicroPico project upload.
 
-| Funktion | Anschluss |
+Before updating, back up the Pico's `users.txt` and `brew_time.txt`. For a new
+device, configure the files in [`data/`](data/) for your RFID tags and brew time,
+then copy them separately to the device root.
+
+| Function | Connection |
 |---|---|
-| SSD1306, Adresse 0x3C | I²C0, SDA GP16, SCL GP17 |
+| SSD1306, address 0x3C | I²C0, SDA GP16, SCL GP17 |
 | MFRC522 | SPI0, SCK GP2, MISO GP4, MOSI GP7, CS GP5, RST GP18 |
-| Hoch, OK, Runter | GP12, GP11, GP10 gegen GND |
-| Relais | GP22, aktiv High |
+| Up, OK, Down | GP12, GP11, and GP10, each switched to GND |
+| Relay | GP22, active high |
 
-Ein RFID-Tag öffnet die Benutzersitzung. OK startet den Brühvorgang. Mit einer
-Admin-Karte sind zusätzlich Benutzerverwaltung, Zähler und Brühzeit verfügbar.
+Tap an RFID tag to start a user session, then press OK to start brewing. An
+admin tag also gives access to user management, brew counters, and the brew
+duration setting.
 
-`users.txt` enthält pro Zeile eine dezimale Karten-ID, den Zähler und die
-Rolle `admin` oder `user`, durch Kommas getrennt. Bei doppelten IDs oder
-ungültigen Datensätzen stoppt der Ladevorgang. Das OLED zeigt „Read error“,
-die serielle Konsole nennt die Zeilennummer. Die Datei bleibt zur Korrektur
-erhalten. „Count not saved“ bedeutet, dass der Brühimpuls abgeschlossen
-wurde und die Aktualisierung des Zählers fehlgeschlagen ist.
+Each line in `users.txt` contains a decimal tag ID, a brew count, and a role
+(`admin` or `user`), separated by commas. If a tag ID is duplicated or a record
+is invalid, the firmware stops loading the file. The OLED displays “Read error”
+and the serial console reports the line number. The file stays available for
+correction. “Count not saved” means the brew relay pulse finished but the
+counter update failed.
 
-Die Host-Prüfung läuft mit `py -B -m unittest discover -s tests -v`.
-Sie prüft die Firmware und gleicht die 3MF-Druckplatte mit den STL-Dateien
-und den Bohrdaten der beiden Platinen ab.
-Am Gerät sind besonders Kaltstart, Lesereichweite im Gehäuse, Relaisimpuls,
-Tastenhub und Wiederanlauf nach einem Busfehler zu prüfen.
+Run the host tests with `py -B -m unittest discover -s tests -v`. The tests
+check the firmware and compare the 3MF build plate with the STL files and drill
+data for both PCBs. On the assembled device, check cold boot, RFID read range,
+the relay pulse, button travel, and recovery after a bus error.
