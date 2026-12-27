@@ -90,14 +90,17 @@ class App:
             from wireless import Wireless
             self.wireless = Wireless(self, FIRMWARE_VERSION)
         except Exception as exc:
-            if not isinstance(exc, OSError) or exc.args[0] != 2:
+            if not isinstance(exc, OSError) or not exc.args or exc.args[0] != 2:
                 print("Mobile access unavailable")
 
     def network_step(self):
         try:
             self.wireless.poll()
         except Exception:
-            self.wireless.close()
+            try:
+                self.wireless.close()
+            except Exception:
+                pass
             self.wireless = None
             print("Mobile access stopped")
 
@@ -111,6 +114,8 @@ class App:
         shown = None
         while self.wireless:
             self.network_step()
+            if not self.wireless:
+                break
             state = api.scan and api.scan["state"]
             if shown != state:
                 self.buttons.reset()

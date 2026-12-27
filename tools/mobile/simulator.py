@@ -1,5 +1,7 @@
 """Local-only disposable laboratory device. No machine or relay module loaded."""
 import argparse
+import hashlib
+import json
 import os
 import ssl
 import sys
@@ -23,7 +25,15 @@ def serve(root, port):
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain("cert.pem", "key.pem")
+    (root / "key.pem").unlink()
+    (root / "cert.pem").unlink()
     users = UserManager()
+    # An inert, multi-frame module used only by the cross-repository test.
+    fixture = b"# fixture\n" * 100
+    (root / "approved.json").write_text(json.dumps({
+        "file": "menu.py", "size": len(fixture),
+        "sha256": hashlib.sha256(fixture).hexdigest(),
+    }))
     users.add_user(1, "admin", "Simulator")
     users.add_user(2, "user", "Müller").coffee_count = 8
     users.save_users()

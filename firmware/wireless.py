@@ -31,7 +31,8 @@ class Listener:
         self.client = None
         self.server = socket.socket()
         try:
-            self.server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if hasattr(socket, "SO_REUSEADDR"):
+                self.server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             self.server.bind((address, port))
             self.server.listen(1)
             self.server.setblocking(False)
@@ -124,7 +125,8 @@ class Wireless:
         self.listener = None
         self.retry = None
         network.hostname(self.config["host"])
-        self.wlan = network.WLAN(network.STA_IF)
+        station = network.WLAN.IF_STA if hasattr(network.WLAN, "IF_STA") else network.STA_IF
+        self.wlan = network.WLAN(station)
         self.wlan.active(True)
 
     def close(self):
