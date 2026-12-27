@@ -4,9 +4,9 @@ BrewGuard is a Smart Coffee Access & Analytics System. A solution that transform
 
 ## Key Features
 
--   RFID tag identification for coffee machine access
--   User permission management and access tracking
--   Support for multiple RFID tags and users
+- RFID tag identification for coffee machine access
+- User permission management and access tracking
+- Support for multiple RFID tags and users
 - User based tracking of coffee consumption
 
 
@@ -15,18 +15,48 @@ BrewGuard is a Smart Coffee Access & Analytics System. A solution that transform
 
 **Hardware**
 
--   RaspberryPi Pico based RFID reader integration
--   Coffee machine interface with Relay output
+- RaspberryPi Pico based RFID reader integration
+- Coffee machine interface with Relay output
 - 0.96" OLED Display
 - Responsive UI
 
 **Software**
 
--  Firmware written in MicroPython
--  PCBs designed in KICAD
+- Firmware written in MicroPython
+- PCBs designed in KICAD
 
 
 This project is perfect for offices, shared workspaces, and environments where coffee consumption tracking and access control are essential.
+
+
+## Gehäuse und 3D-Ansichten
+
+Das freistehende Gehäuse misst **108 × 88 × 42,8 mm** ohne Tasterüberstand.
+Der Steckdeckel trägt das 0,96-Zoll-OLED, die drei Tasterachsen für Hoch,
+Runter und OK sowie das RC522-Modul unter der markierten Lesefläche.
+Im Unterteil sitzen das Mainboard und der Raspberry Pi Pico.
+
+![Zusammengebautes BrewGuard-Gehäuse mit OLED und drei Tastern](Housing/P1S/Ansicht/Montiert.png)
+
+[Drehbare 3D-Ansicht (HTML)](Housing/P1S/Ansicht/BrewGuard.html) ·
+[3D-Modell (GLB)](Housing/P1S/Ansicht/BrewGuard.glb) ·
+[Alle Platinen im Überblick](Housing/P1S/Ansicht/Platinen.png)
+
+| Innenansicht | Explosionsansicht |
+|---|---|
+| ![Transparentes Gehäuse mit eingebauten Platinen](Housing/P1S/Ansicht/Durchsicht.png) | ![Deckel, Display, Tasterachsen, Platinen und Unterteil in Explosionsansicht](Housing/P1S/Ansicht/Explosion.png) |
+
+### Druckdateien für den Bambu Lab P1S
+
+| Druckplatte | Bestückung | PETG | Geschätzte Zeit |
+|---|---|---:|---:|
+| [Komplettgehäuse für THT-Tastatur](Housing/P1S/BrewGuard-P1S.3mf) | Unterteil, Deckel, drei THT-Tasterkappen, zwei RC522-Halteclips | ca. 95 g | 2 h 49 min |
+| [Komplettgehäuse für SMD-Tastatur](Housing/P1S/SMD-430753034832/BrewGuard-P1S-SMD.3mf) | Unterteil, Deckel, drei SMD-Tasterachsen, zwei RC522-Halteclips | ca. 95 g | 2 h 50 min |
+| [Drei SMD-Tasterachsen für den vorhandenen Deckel](Housing/P1S/SMD-430753034832/Tasterachsen-3x.3mf) | Drei identische Achsen | ca. 1,27 g | 16 min |
+
+Die Schätzungen stammen aus Bambu Studio mit P1S, 0,4-mm-Düse,
+0,20 mm Schichthöhe und ohne Stützmaterial. Die 3MF-Dateien enthalten
+Geometrie und Platzierung. [Druck- und Montageanleitung](Housing/P1S/README.md)
 
 
 ## PCB Design
@@ -44,7 +74,6 @@ gehören `main.py`, `board.py`, `buttons.py`, `menu.py`, `relay.py`,
 `rfid_reader.py`, `mfrc522.py`, `storage.py`, `user_manager.py` und der
 Ordner `lib/oled/` in derselben Struktur wie im Repository. Vor dem Update
 `users.txt` und `brew_time.txt` vom Pico sichern und am Gerät behalten.
-`main_old.py` und `main_button_diagnostics.py` gehören zur Historie bzw. Diagnose.
 
 | Funktion | Anschluss |
 |---|---|
@@ -55,10 +84,6 @@ Ordner `lib/oled/` in derselben Struktur wie im Repository. Vor dem Update
 
 Ein RFID-Tag öffnet die Benutzersitzung. OK startet den Brühvorgang. Mit einer
 Admin-Karte sind zusätzlich Benutzerverwaltung, Zähler und Brühzeit verfügbar.
-Bei „Scan tag“ bricht OK die RFID-Abfrage ab. Der Brühzeit-Editor speichert
-erst bei OK. Bei einem Timeout endet die gesamte Admin-Sitzung. Für die
-nächste Freigabe mit demselben Tag das Lesefeld kurz
-freimachen.
 
 `users.txt` enthält pro Zeile eine dezimale Karten-ID, den Zähler und die
 Rolle `admin` oder `user`, durch Kommas getrennt. Bei doppelten IDs oder
@@ -72,28 +97,3 @@ Sie prüft die Firmware und gleicht die 3MF-Druckplatte mit den STL-Dateien
 und den Bohrdaten der beiden Platinen ab.
 Am Gerät sind besonders Kaltstart, Lesereichweite im Gehäuse, Relaisimpuls,
 Tastenhub und Wiederanlauf nach einem Busfehler zu prüfen.
-
-## Projektprüfung und Gehäuse
-
-- KiCad 10 meldet bei beiden Platinen 0 unverbundene Pads und 0 Abweichungen
-  zwischen Schaltplan und Layout. Der Layoutcheck des Mainboards ergibt 18
-  Warnungen zu Bestückungsdruck und Footprints. Die Tastatur hat 3 Warnungen
-  und 3 Fehler an der rechten Kante der Leiterbahn `/5VB` auf F.Cu.
-  Der Kupferabstand beträgt dort 0,262 mm bei 0,500 mm Soll.
-- Beim Schaltplancheck meldet KiCad am Mainboard 24 unverbundene Pins,
-  7 ungetriebene Versorgungspins, 3 ungetriebene Eingänge und 2 Warnungen.
-  Die Meldungen umfassen auch ungenutzte Pico-Anschlüsse und den IRQ-Pin
-  des Lesers. Der Tastaturschaltplan besteht den Check ohne Meldungen.
-- Am Mainboard liegt J1 Pin 2 für das OLED auf `/VCC` und damit auf VBUS
-  des Pico, bei USB-Versorgung nominell 5 V. Die Pull-ups des konkreten
-  OLED-Moduls sind im Schaltplan nicht enthalten. Vor dem Anschluss von
-  SDA und SCL an den Pico die Ruhepegel am versorgten Modul gegen GND
-  prüfen. Bei 5-V-Pull-ups eine Pegelanpassung auf 3,3 V vorsehen.
-  [Pico-Datenblatt](https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf#page=8)
-  · [RP2040, elektrische Grenzwerte](https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf#page=592)
-- Die gemeinsame Leitung der drei Taster heißt im Tastaturprojekt `/5VB`.
-  Am Gegenstück J4 auf dem Mainboard ist dafür GND vorgesehen.
-  Vor einer neuen Fertigung die Netzbezeichnung und den Leiterbahnabstand
-  korrigieren sowie die offenen Schaltplanmeldungen am Mainboard prüfen.
-- [Freistehendes Gehäuse für den Bambu Lab P1S](Housing/P1S/README.md)
-- [Tasterachsen für die SMD-Tastatur mit Würth 430753034832](Housing/P1S/SMD-430753034832/README.md)
