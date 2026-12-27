@@ -8,6 +8,7 @@ from machine import I2C, Pin
 from utime import ticks_add, ticks_diff, ticks_ms
 
 import board
+from admin import Admin
 from buttons import Buttons
 from menu import Menu
 from oled import SSD1306_I2C
@@ -15,10 +16,11 @@ from rfid_reader import RFIDReader
 from storage import write_snapshot
 from user_manager import UserManager
 
-FIRMWARE_VERSION = "0.4.0"
+FIRMWARE_VERSION = "0.5.0"
 BREW_TIME_FILE = "brew_time.txt"
 RFID_POLL_MS = 75
 ADMIN_ACTIONS = ("Add user", "Reset user", "User list", "Reset all", "Brew time", "Back")
+PHONE_ACTIONS = ADMIN_ACTIONS + ("Pair phone", "Revoke phones")
 
 
 class SessionExpired(Exception):
@@ -66,6 +68,8 @@ async def run_brew(user, users, menu, seconds):
 
 
 class App:
+    wireless = None
+
     def __init__(self):
         i2c = I2C(board.OLED_I2C, scl=Pin(board.OLED_SCL), sda=Pin(board.OLED_SDA),
                   freq=board.OLED_FREQUENCY)
@@ -79,6 +83,91 @@ class App:
         except OSError:
             self.menu.notice("Storage", "Read error", "Check data files")
             raise
+        self.admin = Admin(self)
+        try:
+            import os
+            os.stat("wifi.json")
+            from wireless import Wireless
+            self.wireless = Wireless(self, FIRMWARE_VERSION)
+        except Exception as exc:
+            if not isinstance(exc, OSError) or not exc.args or exc.args[0] != 2:
+                print("Mobile access unavailable")
+
+    def network_step(self):
+        try:
+            self.wireless.poll()
+        except Exception:
+            try:
+                self.wireless.close()
+            except Exception:
+                pass
+            self.wireless = None
+            print("Mobile access stopped")
+
+    async def idle_scan(self):
+        if not self.wireless:
+            return await self.scan()
+        api = self.wireless.api
+        api.local = False
+        api.changed()
+        next_poll = ticks_ms()
+        shown = None
+        while self.wireless:
+            self.network_step()
+            if not self.wireless:
+                break
+            state = api.scan and api.scan["state"]
+            if shown != state:
+                self.buttons.reset()
+                if state:
+                    heading = {"waiting": "Scan tag", "duplicate": "Exists",
+                               "ready": "Tag read"}[state]
+                    self.menu.notice("Phone", heading, "OK to cancel")
+                else:
+                    self.menu.show_main_menu()
+                shown = state
+            if state and self.buttons.poll(("enter",)) == "enter":
+                api.cancel()
+                continue
+            now = ticks_ms()
+            if ticks_diff(now, next_poll) >= 0:
+                next_poll = ticks_add(now, RFID_POLL_MS)
+                card = self.reader.read_card()
+                if card is not None:
+                    if state:
+                        api.card(card)
+                    else:
+                        api.local = True
+                        self.wireless.close()
+                        return card
+            await asyncio.sleep_ms(10)
+        self.menu.show_main_menu()
+        return await self.scan()
+
+    async def pair_phone(self):
+        api = self.wireless.api
+        code = api.open_pairing()
+        self.buttons.reset()
+        self.menu.notice("Pair phone", code, "OK to cancel")
+        try:
+            while api.pin and self.wireless:
+                if self.buttons.poll(("enter",)) == "enter":
+                    break
+                self.network_step()
+                await asyncio.sleep_ms(10)
+            # Flush the response before going back to local-only UI.
+            api.pin = None
+            if self.wireless and self.wireless.listener:
+                for _ in range(50):
+                    if not self.wireless.listener or not self.wireless.listener.client:
+                        break
+                    self.network_step()
+                    await asyncio.sleep_ms(10)
+        finally:
+            api.pin = None
+            if self.wireless:
+                self.wireless.close()
+            self.buttons.reset()
 
     async def notice(self, title, heading, detail):
         self.menu.notice(title, heading, detail)
@@ -123,8 +212,7 @@ class App:
             self.menu.show_set_time_menu(draft)
             action = await self.admin_button(15000)
             if action == "enter":
-                write_snapshot(BREW_TIME_FILE, (str(draft),))
-                self.brew_time = draft
+                self.admin.change("admin", "duration", seconds=draft)
                 return
             draft = max(1, min(255, draft + (1 if action == "up" else -1)))
 
@@ -139,12 +227,12 @@ class App:
             if target is not None:
                 await self.notice(title, "Exists", "Already added")
             else:
-                self.users.add_user(card, "user")
+                self.admin.change("admin", "create", card)
                 await self.notice(title, "Added", "User registered")
         elif target is None:
             await self.notice(title, "Unknown", "Unregistered tag")
         elif await self.choose(title, ("Cancel", "Reset counter")) == 1:
-            self.users.reset_counts((target,))
+            self.admin.change("admin", "reset", card, confirm=True)
             await self.notice(title, "Reset", "Counter cleared")
 
     async def show_users(self):
@@ -160,7 +248,8 @@ class App:
     async def admin_tools(self):
         selected = 0
         while True:
-            selected = await self.choose("Admin tools", ADMIN_ACTIONS, selected, 15000)
+            actions = PHONE_ACTIONS if self.wireless else ADMIN_ACTIONS
+            selected = await self.choose("Admin tools", actions, selected % len(actions), 15000)
             if selected == 5:
                 return
             if selected == 0:
@@ -171,15 +260,21 @@ class App:
                 await self.show_users()
             elif selected == 3:
                 if await self.choose("Reset all?", ("Cancel", "Reset counters")) == 1:
-                    self.users.reset_counts(self.users.users.values())
+                    self.admin.change("admin", "resetAll", confirm=True)
                     await self.notice("Counters", "Reset", "Counters cleared")
-            else:
+            elif selected == 4:
                 await self.edit_brew_time()
+            elif selected == 6:
+                await self.pair_phone()
+                raise SessionExpired()
+            elif await self.choose("Revoke phones?", ("Cancel", "Revoke all")) == 1:
+                self.wireless.api.save_clients([])
+                await self.notice("Phones", "Revoked", "Pair again")
 
     async def run(self):
         while True:
             self.menu.show_main_menu()
-            card = await self.scan()
+            card = await self.idle_scan()
             user = self.users.get_user(card)
             self.buttons.reset()
             if user is None:
@@ -202,14 +297,18 @@ class App:
 
 async def main():
     while True:
+        app = None
         try:
-            await App().run()
+            app = App()
+            await app.run()
         except OSError as exc:
             relay.relay_off()
             print("BrewGuard I/O error:", exc)
             await asyncio.sleep_ms(1500)
         finally:
             relay.relay_off()
+            if app and app.wireless:
+                app.wireless.close()
 
 
 if __name__ == "__main__":

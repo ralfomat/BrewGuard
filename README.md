@@ -153,10 +153,20 @@ BrewGuard Mainboard v0.1
 ![BrewGuard keypad](hardware/pcb/keypad/keyboard.png)
 BrewGuard Keyboard v0.1
 
+## Optional mobile administration
+
+The [BrewGuard app](https://github.com/ralfomat/BrewGuardApp) targets Android
+and iOS. The wireless target is the **Pico 2 W**. Firmware 0.5.0 keeps the
+local controls available without wireless configuration. Follow the
+[USB provisioning and migration guide](docs/MOBILE.md) before enabling TLS.
+The host simulator is separate from the machine. Hardware qualification is
+still pending. No phone command starts a brew.
+
 ## Firmware Data and Testing
 
 Each line in `users.txt` contains a decimal tag ID, a brew count, and a role
-(`admin` or `user`), separated by commas. If a tag ID is duplicated or a record
+(`admin` or `user`), separated by commas. A named record also carries a fourth
+`v2:` field containing the hex-encoded UTF-8 name. If a tag ID is duplicated or a record
 is invalid, the firmware stops loading the file. The OLED displays “Read error”
 and the serial console reports the line number. The file stays available for
 correction. “Count not saved” means the brew relay pulse finished but the

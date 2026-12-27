@@ -8,6 +8,14 @@ AGENTS.md
 /firmware/lib/.micropico
 
 # Local Pico data and temporary snapshots
+wifi.json
+device.key
+device.der
+phones.json
+approved.json
+*.pem
+/firmware/users.txt
+/firmware/brew_time.txt
 /data/users.txt
 /data/brew_time.txt
 users.txt.tmp

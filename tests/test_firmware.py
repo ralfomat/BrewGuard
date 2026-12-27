@@ -95,6 +95,40 @@ firmware, MFRC522 = load_firmware()
 
 
 class FirmwareTests(unittest.TestCase):
+    def test_mobile_scan_cannot_fall_through_to_local_brew(self):
+        app = firmware.App.__new__(firmware.App)
+        seen = []
+        api = types.SimpleNamespace(local=True, changed=lambda: None,
+                                    scan={"state": "waiting"})
+
+        def capture(card):
+            seen.append(card)
+            api.scan = None
+
+        api.card = capture
+        app.wireless = types.SimpleNamespace(api=api, poll=lambda: None,
+                                             close=lambda: seen.append("closed"))
+        app.menu = types.SimpleNamespace(notice=lambda *args: None, show_main_menu=lambda: None)
+        app.buttons = types.SimpleNamespace(reset=lambda: None, poll=lambda _: None)
+        app.reader = types.SimpleNamespace(read_card=iter((0, 7)).__next__)
+        with patch.object(firmware.relay, "relay_on") as on:
+            self.assertEqual(asyncio.run(app.idle_scan()), 7)
+            on.assert_not_called()
+        self.assertEqual(seen, [0, "closed"])
+        self.assertTrue(api.local)
+
+    def test_network_exception_falls_back_to_reader(self):
+        app = firmware.App.__new__(firmware.App)
+        api = types.SimpleNamespace(local=True, changed=lambda: None, scan=None)
+        def fail():
+            raise OSError("network")
+        app.wireless = types.SimpleNamespace(api=api, poll=fail, close=lambda: None)
+        app.menu = types.SimpleNamespace(show_main_menu=lambda: None)
+        app.reader = types.SimpleNamespace(read_card=iter((None, 42)).__next__)
+        with patch("builtins.print"):
+            self.assertEqual(asyncio.run(app.idle_scan()), 42)
+        self.assertIsNone(app.wireless)
+
     def setUp(self):
         Clock.now = 0
 
