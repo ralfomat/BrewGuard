@@ -1,0 +1,43 @@
+# Local agent and editor files
+AGENTS.md
+/.codex/
+/.agents/
+/.idea/
+/.vscode/*.local.json
+/firmware/lib/.vscode/
+/firmware/lib/.micropico
+
+# Local Pico data and temporary snapshots
+/data/users.txt
+/data/brew_time.txt
+users.txt.tmp
+brew_time.txt.tmp
+
+# Python caches and local environments
+__pycache__/
+*.py[cod]
+*.mpy
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# KiCad caches, user settings, locks, autosaves and backups
+/hardware/pcb/**/*.kicad_prl
+/hardware/pcb/**/fp-info-cache
+/hardware/pcb/**/~*.lck
+/hardware/pcb/**/_autosave-*
+/hardware/pcb/**/#auto_saved_files#
+/hardware/pcb/**/*-backups/
+/hardware/pcb/**/freerouting.dsn
+/hardware/pcb/**/temp-freerouting.dsn
+
+# OS metadata and temporary files
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.tmp

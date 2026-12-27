@@ -40,7 +40,7 @@ This project is perfect for offices, shared workspaces, and environments where c
 | [`docs/assembly/`](docs/assembly/) | Assembly images, interactive 3D viewer, and GLB model |
 | [`tests/`](tests/) | Firmware and enclosure checks |
 | [`tools/diagnostics/`](tools/diagnostics/) | Standalone button diagnostics |
-| [`data/`](data/) | Device setup files for RFID users and brew duration |
+| [`data/`](data/) | Setup instructions for local RFID user and brew duration files |
 | [`archive/`](archive/) | Earlier firmware and enclosure designs |
 
 ## Enclosure and 3D Views
@@ -91,8 +91,8 @@ and the OLED library is under `/lib/oled/`. This repository sets
 `micropico.syncFolder` to `firmware` for the MicroPico project upload.
 
 Before updating, back up the Pico's `users.txt` and `brew_time.txt`. For a new
-device, configure the files in [`data/`](data/) for your RFID tags and brew time,
-then copy them separately to the device root.
+device, create the files using the [device data guide](data/README.md), then copy
+them separately to the device root.
 
 | Function | Connection |
 |---|---|
