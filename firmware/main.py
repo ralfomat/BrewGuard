@@ -16,7 +16,7 @@ from rfid_reader import RFIDReader
 from storage import write_snapshot
 from user_manager import UserManager
 
-FIRMWARE_VERSION = "0.5.0"
+FIRMWARE_VERSION = "0.5.1"
 BREW_TIME_FILE = "brew_time.txt"
 RFID_POLL_MS = 75
 ADMIN_ACTIONS = ("Add user", "Reset user", "User list", "Reset all", "Brew time", "Back")
@@ -148,7 +148,8 @@ class App:
         api = self.wireless.api
         code = api.open_pairing()
         self.buttons.reset()
-        self.menu.notice("Pair phone", code, "OK to cancel")
+        detail = self.wireless.address() if self.wireless.direct else "OK to cancel"
+        self.menu.notice("Pair phone", code, detail)
         try:
             while api.pin and self.wireless:
                 if self.buttons.poll(("enter",)) == "enter":

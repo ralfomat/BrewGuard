@@ -6,6 +6,46 @@ from mobile_api import API
 
 PORT = 8443
 LIMIT = 1536
+# CYW43_AUTH_WPA2_AES_PSK from cyw43_ll.h. The generic WLAN enum and
+# the CYW43 driver's security bit masks are not interchangeable.
+WPA2_AES = 0x00400004
+
+
+def start_wifi(network, config):
+    """Select exactly one interface, including after a MicroPython soft reset."""
+    mode = config.get("mode", "station")
+    if mode not in ("station", "ap"):
+        raise ValueError("Invalid Wi-Fi mode")
+    sta_id = network.WLAN.IF_STA if hasattr(network.WLAN, "IF_STA") else network.STA_IF
+    ap_id = network.WLAN.IF_AP if hasattr(network.WLAN, "IF_AP") else network.AP_IF
+    sta = network.WLAN(sta_id)
+    ap = network.WLAN(ap_id)
+    if ap.active():
+        ap.active(False)
+    if sta.active():
+        sta.active(False)
+    network.hostname(config["host"])
+    if mode == "station":
+        sta.active(True)
+        return sta
+
+    ssid, password = config["ssid"], config["password"]
+    if (type(ssid) is not str or not 1 <= len(ssid.encode()) <= 32 or "\x00" in ssid
+            or type(password) is not str or not 12 <= len(password) <= 63
+            or any(ord(c) < 33 or ord(c) > 126 for c in password)):
+        raise ValueError("Invalid access point configuration")
+    # Configure before activation. Never start a default or open network.
+    ap.config(ssid=ssid, key=password, security=WPA2_AES)
+    if ap.config("security") != WPA2_AES:
+        raise ValueError("WPA2 unavailable")
+    try:
+        ap.active(True)
+        if not ap.active() or ap.config("security") != WPA2_AES:
+            raise OSError("Access point unavailable")
+    except Exception:
+        ap.active(False)
+        raise
+    return ap
 
 
 def parse(data):
@@ -124,10 +164,11 @@ class Wireless:
         self.context.load_cert_chain("device.der", "device.key")
         self.listener = None
         self.retry = None
-        network.hostname(self.config["host"])
-        station = network.WLAN.IF_STA if hasattr(network.WLAN, "IF_STA") else network.STA_IF
-        self.wlan = network.WLAN(station)
-        self.wlan.active(True)
+        self.direct = self.config.get("mode") == "ap"
+        self.wlan = start_wifi(network, self.config)
+
+    def address(self):
+        return self.wlan.ifconfig()[0] if self.direct else "0.0.0.0"
 
     def close(self):
         if self.listener:
@@ -138,14 +179,19 @@ class Wireless:
         api = self.api
         api.expire()
         try:
-            if not self.wlan.isconnected():
+            if self.direct:
+                # AP isconnected() reports associated clients, not AP readiness.
+                if not self.wlan.active() or self.address() == "0.0.0.0":
+                    self.close()
+                    return
+            elif not self.wlan.isconnected():
                 self.close()
                 if self.retry is None or api.diff(api.now(), self.retry) >= 30000:
                     self.retry = api.now()
                     self.wlan.connect(self.config["ssid"], self.config["password"])
                 return
             if not self.listener:
-                self.listener = Listener(api, self.context)
+                self.listener = Listener(api, self.context, self.address())
             self.listener.poll()
         except Exception:
             self.close()
