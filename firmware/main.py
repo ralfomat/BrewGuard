@@ -17,7 +17,7 @@ from storage import recover_restore, write_snapshot
 import health
 from user_manager import UserManager
 
-FIRMWARE_VERSION = "0.6.0"
+FIRMWARE_VERSION = "0.6.1"
 BREW_TIME_FILE = "brew_time.txt"
 RFID_POLL_MS = 75
 ADMIN_ACTIONS = ("Add user", "Reset user", "User list", "Reset all", "Brew time", "Back")
@@ -43,6 +43,7 @@ def read_brew_time():
 async def run_brew(user, users, menu, seconds):
     menu.show_brewing(user.coffee_count + 1, seconds, seconds)
     try:
+        health.progress(before_brew=True)
         relay.relay_on()
         deadline = ticks_add(ticks_ms(), seconds * 1000)
         remaining = seconds
@@ -305,15 +306,19 @@ class App:
             await run_brew(user, self.users, self.menu, self.brew_time)
 
 
-async def main():
+async def main(watchdog):
     while True:
         app = None
         try:
             app = App()
+            health.ready(watchdog)
             health.progress()
             await app.run()
         except OSError as exc:
             relay.relay_off()
+            # A handled retry with GP22 off is still foreground progress.
+            # Never refresh from a background task during a driver stall.
+            health.progress()
             print("BrewGuard I/O error:", exc)
             await asyncio.sleep_ms(1500)
         finally:
@@ -331,8 +336,7 @@ def boot():
         print("BrewGuard maintenance")
         return
     from machine import WDT
-    health.start(WDT)
-    asyncio.run(main())
+    asyncio.run(main(WDT))
 
 
 if __name__ == "__main__":

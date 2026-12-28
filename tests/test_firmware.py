@@ -148,6 +148,83 @@ class FirmwareTests(unittest.TestCase):
             asyncio.run(firmware.Buttons(()).wait(timeout_ms=15000))
             self.assertGreater(feeds[-1], 269000)
 
+    def test_slow_boot_and_usb_interrupt_do_not_arm_watchdog_early(self):
+        events = []
+        attempts = []
+        def create_app():
+            attempts.append(Clock.now)
+            if len(attempts) < 8:
+                raise OSError("OLED not ready")
+            async def interrupt():
+                Clock.now += 2000
+                firmware.health.progress()
+                raise KeyboardInterrupt
+            return types.SimpleNamespace(wireless=None, run=interrupt)
+
+        def watchdog(timeout):
+            events.append(Clock.now)
+            return types.SimpleNamespace(feed=lambda: None)
+
+        with patch.object(firmware, "App", create_app), \
+                patch.object(firmware.asyncio, "run", asyncio.run, create=True), \
+                patch.dict(sys.modules, machine=types.SimpleNamespace(WDT=watchdog)), \
+                patch.dict(vars(firmware.health)), patch("builtins.print"):
+            with self.assertRaises(KeyboardInterrupt):
+                firmware.boot()
+        self.assertGreater(Clock.now, 8000)
+        self.assertEqual(events, [])
+        self.assertEqual(firmware.relay.relay_pin.value(), 0)
+
+    def test_ready_loop_arms_once_and_early_brew_always_has_watchdog(self):
+        for early in (False, True):
+            with self.subTest(early=early):
+                Clock.now = 0
+                armed = []
+                feeds = []
+                def watchdog(timeout):
+                    armed.append(Clock.now)
+                    return types.SimpleNamespace(feed=lambda: feeds.append(Clock.now))
+
+                async def exercise():
+                    if early:
+                        def check_relay():
+                            self.assertEqual(len(armed), 1)
+                            self.assertEqual(firmware.relay.relay_pin.value(), 0)
+                        with patch.object(firmware.relay, "relay_on", check_relay):
+                            await firmware.run_brew(types.SimpleNamespace(coffee_count=0),
+                                types.SimpleNamespace(record_brew=lambda u: None),
+                                types.SimpleNamespace(show_brewing=lambda *a: None,
+                                                      show_brew_complete=lambda *a: None), 1)
+                    else:
+                        self.assertEqual(armed, [])
+                    for _ in range(150):
+                        Clock.now += 100
+                        firmware.health.progress()
+                    raise KeyboardInterrupt
+
+                app = types.SimpleNamespace(wireless=None, run=exercise)
+                with patch.object(firmware, "App", return_value=app), \
+                        patch.object(firmware.asyncio, "run", asyncio.run, create=True), \
+                        patch.dict(sys.modules, machine=types.SimpleNamespace(WDT=watchdog)), \
+                        patch.dict(vars(firmware.health)):
+                    with self.assertRaises(KeyboardInterrupt):
+                        firmware.boot()
+                self.assertEqual(len(armed), 1)
+                self.assertGreater(len(feeds), 1)
+                self.assertEqual(firmware.relay.relay_pin.value(), 0)
+
+    def test_watchdog_start_failure_prevents_relay_activation(self):
+        def broken_watchdog(timeout):
+            raise RuntimeError("watchdog unavailable")
+
+        with patch.dict(vars(firmware.health)), patch.object(firmware.relay, "relay_on") as on:
+            firmware.health.ready(broken_watchdog)
+            with self.assertRaisesRegex(RuntimeError, "watchdog unavailable"):
+                asyncio.run(firmware.run_brew(types.SimpleNamespace(coffee_count=0), None,
+                    types.SimpleNamespace(show_brewing=lambda *args: None), 1))
+            on.assert_not_called()
+            self.assertEqual(firmware.relay.relay_pin.value(), 0)
+
     def test_maintenance_key_chord_keeps_relay_off(self):
         with patch.object(firmware, "Pin") as pin, patch.object(firmware.health, "start") as arm:
             pin.return_value.value.return_value = 0
