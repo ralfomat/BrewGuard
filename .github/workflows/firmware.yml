@@ -10,5 +10,5 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install --upgrade cryptography
+      - run: python -m pip install --upgrade cryptography -r tools/mobile/requirements-label.txt pypdfium2 zxing-cpp
       - run: python -B -m unittest discover -s tests -v

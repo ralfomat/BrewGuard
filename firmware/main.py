@@ -13,10 +13,11 @@ from buttons import Buttons
 from menu import Menu
 from oled import SSD1306_I2C
 from rfid_reader import RFIDReader
-from storage import write_snapshot
+from storage import recover_restore, write_snapshot
+import health
 from user_manager import UserManager
 
-FIRMWARE_VERSION = "0.5.1"
+FIRMWARE_VERSION = "0.6.0"
 BREW_TIME_FILE = "brew_time.txt"
 RFID_POLL_MS = 75
 ADMIN_ACTIONS = ("Add user", "Reset user", "User list", "Reset all", "Brew time", "Back")
@@ -51,6 +52,7 @@ async def run_brew(user, users, menu, seconds):
                 break
             next_second = (delay + 999) // 1000
             if next_second != remaining:
+                health.progress()
                 remaining = next_second
                 menu.show_brewing(user.coffee_count + 1, remaining, seconds)
             else:
@@ -78,6 +80,7 @@ class App:
         self.reader = RFIDReader()
         self.users = UserManager()
         try:
+            recover_restore()
             self.users.load_users()
             self.brew_time = read_brew_time()
         except OSError:
@@ -94,6 +97,8 @@ class App:
                 print("Mobile access unavailable")
 
     def network_step(self):
+        health.progress()
+        api = self.wireless.api
         try:
             self.wireless.poll()
         except Exception:
@@ -103,6 +108,8 @@ class App:
                 pass
             self.wireless = None
             print("Mobile access stopped")
+        if getattr(api, "recovery_required", False):
+            raise OSError("Reload restore transaction")
 
     async def idle_scan(self):
         if not self.wireless:
@@ -137,6 +144,7 @@ class App:
                     if state:
                         api.card(card)
                     else:
+                        api.restore = api.upload = None
                         api.local = True
                         self.wireless.close()
                         return card
@@ -179,6 +187,7 @@ class App:
         deadline = None if timeout_ms is None else ticks_add(ticks_ms(), timeout_ms)
         next_poll = ticks_ms()
         while deadline is None or ticks_diff(deadline, ticks_ms()) > 0:
+            health.progress()
             now = ticks_ms()
             if ticks_diff(now, next_poll) >= 0:
                 card = self.reader.read_card()
@@ -269,7 +278,7 @@ class App:
                 await self.pair_phone()
                 raise SessionExpired()
             elif await self.choose("Revoke phones?", ("Cancel", "Revoke all")) == 1:
-                self.wireless.api.save_clients([])
+                self.wireless.api.save_clients({})
                 await self.notice("Phones", "Revoked", "Pair again")
 
     async def run(self):
@@ -301,6 +310,7 @@ async def main():
         app = None
         try:
             app = App()
+            health.progress()
             await app.run()
         except OSError as exc:
             relay.relay_off()
@@ -312,5 +322,18 @@ async def main():
                 app.wireless.close()
 
 
-if __name__ == "__main__":
+def boot():
+    relay.relay_off()
+    # Service boot leaves the relay off and stays at the USB console. WDT
+    # cannot be stopped once armed, so sample the physical keys first.
+    if all(Pin(gpio, Pin.IN, Pin.PULL_UP).value() == 0
+           for key, gpio in board.BUTTON_PINS if key in ("up", "down")):
+        print("BrewGuard maintenance")
+        return
+    from machine import WDT
+    health.start(WDT)
     asyncio.run(main())
+
+
+if __name__ == "__main__":
+    boot()

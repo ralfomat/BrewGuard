@@ -13,6 +13,10 @@ wifi-ap.json
 device.key
 device.der
 phones.json
+BrewGuard-*.pdf
+*.bgbackup
+restore.pending
+*.next
 approved.json
 *.pem
 /firmware/users.txt

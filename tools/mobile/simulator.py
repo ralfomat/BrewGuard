@@ -38,7 +38,7 @@ def serve(root, port):
     users.add_user(2, "user", "Müller").coffee_count = 8
     users.save_users()
     app = SimpleNamespace(users=users, brew_time=30)
-    api = API(app, "BrewGuard SIM", "0.5.0-sim",
+    api = API(app, "BrewGuard SIM", "0.6.0-sim",
               lambda: int(time.monotonic() * 1000), lambda a, b: a - b)
     server = Listener(api, ctx, "127.0.0.1", port)
     print("SIMULATOR", server.server.getsockname()[1],

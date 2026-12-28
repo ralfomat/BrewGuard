@@ -132,6 +132,29 @@ class FirmwareTests(unittest.TestCase):
     def setUp(self):
         Clock.now = 0
 
+    def test_watchdog_foreground_progress_and_relay_shutdown(self):
+        from unittest.mock import Mock
+        factory = Mock()
+        with patch.object(firmware.health, "_timer", None):
+            firmware.health.start(factory)
+            factory.assert_called_once_with(timeout=8000)
+            feeds = []
+            factory.return_value.feed.side_effect = lambda: feeds.append(Clock.now)
+            users = types.SimpleNamespace(record_brew=lambda user: None)
+            asyncio.run(firmware.run_brew(types.SimpleNamespace(coffee_count=0), users, Mock(), 255))
+            self.assertGreater(len(feeds), 240)
+            self.assertLessEqual(max(b - a for a, b in zip(feeds, feeds[1:])), 1000)
+            self.assertEqual(firmware.relay.relay_pin.value(), 0)
+            asyncio.run(firmware.Buttons(()).wait(timeout_ms=15000))
+            self.assertGreater(feeds[-1], 269000)
+
+    def test_maintenance_key_chord_keeps_relay_off(self):
+        with patch.object(firmware, "Pin") as pin, patch.object(firmware.health, "start") as arm:
+            pin.return_value.value.return_value = 0
+            firmware.boot()
+            arm.assert_not_called()
+            self.assertEqual(firmware.relay.relay_pin.value(), 0)
+
     def test_stuck_key_does_not_block_enter_or_repeat(self):
         buttons = firmware.Buttons((("up", 12), ("enter", 11)))
         up, enter = [button.pin for _, button in buttons.inputs]

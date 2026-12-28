@@ -12,6 +12,10 @@ and administrators manage tags and counters.
 
 ## Quick Start
 
+**Have a prepared BrewGuard 0.6.0?** Install [BrewGuardApp](https://github.com/ralfomat/BrewGuardApp), join the network with the private Wi-Fi card and scan the underside label in the app. Use your admin tag and choose **Admin tools → Pair phone** to obtain the six-digit approval code. [Setup and label printing](docs/MOBILE.md#customer-setup-and-printing)
+
+The following steps are for builders and service technicians.
+
 You need a Raspberry Pi Pico, an MFRC522/RC522 reader and compatible RFID tags,
 a 128 × 64 I²C SSD1306 OLED, three momentary buttons, and the BrewGuard
 mainboard or equivalent low-voltage relay circuit.
@@ -48,6 +52,9 @@ setting up the Pico. [Pico datasheet](https://datasheets.raspberrypi.com/pico/pi
    [MicroPico documentation](https://github.com/paulober/MicroPico)
 
 ### 3. Register the first admin tag
+
+With firmware 0.6.0, hold **Up + Down** during a cold start for USB service.
+This keeps the watchdog unarmed for the console. Release both keys after startup.
 
 Close the MicroPico serial console to free the USB serial port. From a terminal
 in the repository root, install [mpremote](https://docs.micropython.org/en/latest/reference/mpremote.html)
@@ -156,10 +163,12 @@ BrewGuard Keyboard v0.1
 ## Optional mobile administration
 
 The [BrewGuard app](https://github.com/ralfomat/BrewGuardApp) targets Android
-and iOS. The wireless target is the **Pico 2 W**. Firmware 0.5.1 can
+and iOS. The wireless target is the **Pico 2 W**. Firmware 0.6.0 can
 [host a private Wi-Fi network](docs/MOBILE.md#direct-wi-fi-without-a-router)
 for the phone or join an existing LAN. Local controls work offline. Follow the
 [USB provisioning and migration guide](docs/MOBILE.md) before enabling TLS.
+The app supports encrypted backup and restore, named phones and individual
+revocation. A firmware watchdog monitors foreground progress.
 The host simulator is separate from the machine. Hardware qualification is
 still pending. No phone command starts a brew.
 
@@ -173,6 +182,8 @@ and the serial console reports the line number. The file stays available for
 correction. “Count not saved” means the brew relay pulse finished but the
 counter update failed.
 
+Install optional test dependencies with
+`py -m pip install cryptography -r tools/mobile/requirements-label.txt pypdfium2 zxing-cpp`.
 Run the host tests with `py -B -m unittest discover -s tests -v`. The tests
 check the firmware and compare the 3MF build plate with the STL files and drill
 data for both PCBs. On the assembled device, check cold boot, RFID read range,

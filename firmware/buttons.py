@@ -5,6 +5,7 @@ try:
 except ImportError:
     import asyncio
 from machine import Pin
+import health
 from utime import ticks_add, ticks_diff, ticks_ms
 
 from board import BUTTON_PRESS_MS, BUTTON_RELEASE_MS
@@ -60,6 +61,7 @@ class Buttons:
         deadline = ticks_add(ticks_ms(), timeout_ms)
         while ticks_diff(deadline, ticks_ms()) > 0:
             action = self.poll(allowed)
+            health.progress()
             if action is not None:
                 return action
             await asyncio.sleep_ms(5)
