@@ -156,8 +156,9 @@ BrewGuard Keyboard v0.1
 ## Optional mobile administration
 
 The [BrewGuard app](https://github.com/ralfomat/BrewGuardApp) targets Android
-and iOS. The wireless target is the **Pico 2 W**. Firmware 0.5.0 keeps the
-local controls available without wireless configuration. Follow the
+and iOS. The wireless target is the **Pico 2 W**. Firmware 0.5.1 can
+[host a private Wi-Fi network](docs/MOBILE.md#direct-wi-fi-without-a-router)
+for the phone or join an existing LAN. Local controls work offline. Follow the
 [USB provisioning and migration guide](docs/MOBILE.md) before enabling TLS.
 The host simulator is separate from the machine. Hardware qualification is
 still pending. No phone command starts a brew.

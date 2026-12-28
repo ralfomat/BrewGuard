@@ -9,6 +9,7 @@ AGENTS.md
 
 # Local Pico data and temporary snapshots
 wifi.json
+wifi-ap.json
 device.key
 device.der
 phones.json

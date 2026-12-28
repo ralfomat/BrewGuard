@@ -1,6 +1,32 @@
 # Mobile management on Pico 2 W
 
-Firmware 0.5.0 is a hardware acceptance candidate. Operate on a test bench with the machine disconnected until physical validation is complete. Use a current official Pico 2 W MicroPython build with network, mbedTLS server sockets, SHA-256, os.urandom and LittleFS. Local-only setups need no keys. The target board has Wi-Fi and Bluetooth, this interface uses Wi-Fi only.
+Firmware 0.5.1 is a hardware acceptance candidate. Operate on a test bench with the machine disconnected until physical validation is complete. Use a current official Pico 2 W MicroPython build with network, mbedTLS server sockets, SHA-256, os.urandom and LittleFS. Local-only setups need no keys. The target board has Wi-Fi and Bluetooth, this interface uses Wi-Fi only.
+
+## Direct Wi-Fi without a router
+
+The Pico 2 W can host an independent password-protected network. No home SSID or internet service is required. Only one Wi-Fi mode runs at a time. Existing wifi.json files without a mode still select station mode. Failed station connections never open a hotspot.
+
+Start with BrewGuard 0.5.0 or later already installed. For a fresh install follow steps 1 and 2 below first. Stop brewing, disconnect the machine, back up the filesystem privately and close any USB console. Use the private directory that holds this board's device.der and device.key. For a new identity use a path that does not exist. Install cryptography and mpremote on the PC if missing. From the firmware repository in PowerShell run
+
+```powershell
+mpremote connect list
+$dir = "$HOME\BrewGuardPrivate"
+py tools/mobile/provision.py "$dir" --ap
+```
+
+Choose a unique hotspot password twice (12–63 printable ASCII characters without spaces). Record the printed network name and certificate fingerprint. Keep wifi-ap.json private. The utility reuses a matching key pair and leaves the original wifi.json untouched on the PC. An existing wifi-ap.json is never overwritten. To rotate the hotspot password, move the previous wifi-ap.json to a private backup first.
+
+Check the USB port and replace COM4 below as needed. Only proceed after successful provisioning. This replaces the two firmware modules and network files on the Pico, keeping users.txt, brew_time.txt and phones.json. Make sure the identity matches this device. The device reads the selected configuration under the name wifi.json.
+
+```powershell
+mpremote connect COM4 cp firmware/wireless.py firmware/main.py "$dir\device.der" "$dir\device.key" : + cp "$dir\wifi-ap.json" :wifi.json + reset
+```
+
+1. Select the printed BrewGuard-XXXXXX SSID in phone Wi-Fi settings. Enter the hotspot password and stay connected even if the OS reports no internet. The AP remains active while the device is powered. It does not provide internet routing.
+2. In the app select Device → Pair device and enter the Pico IP (normally 192.168.4.1) and fingerprint. On the controller scan the admin tag and choose Admin tools → Pair phone. The OLED shows the actual address and a separate one-time pairing code. Enter the code within 60 seconds. If already paired with this certificate, use the saved device's Change address action instead.
+3. Check that the SSID is password protected, incorrect passwords fail, DHCP works, and the app reconnects after a power cycle. Verify local operation with the phone disconnected. Host tests use radio doubles. RF, DHCP and TLS on a physical Pico still need acceptance.
+
+To switch back to an existing LAN, restore the original wifi.json by USB and reset. To disable wireless management, remove wifi.json from the board and power cycle. Replacing a file is not a secure erase of flash. Preserve the private key and use a trusted USB connection.
 
 ## Upgrade without losing counts
 
