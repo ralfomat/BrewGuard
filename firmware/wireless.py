@@ -50,6 +50,7 @@ def start_wifi(network, config):
 
 def parse(data):
     # Flat request objects only. Bound parser nesting even on small stacks.
+    fields = 0
     quoted = escaped = False
     for byte in data[1:-1]:
         if escaped:
@@ -58,11 +59,19 @@ def parse(data):
             escaped = True
         elif byte == 34:
             quoted = not quoted
+        elif not quoted and byte == 58:
+            fields += 1
+            if fields > 10:
+                raise ValueError()
         elif not quoted and byte in (91, 93, 123, 125):
             raise ValueError()
     if data[:1] != b"{" or data[-1:] != b"}":
         raise ValueError()
-    return json.loads(data.decode())
+    request = json.loads(data.decode())
+    # Duplicate field names silently collapse in json.loads on RP2.
+    if type(request) is not dict or len(request) != fields:
+        raise ValueError()
+    return request
 
 
 class Listener:
@@ -165,6 +174,7 @@ class Wireless:
         self.listener = None
         self.retry = None
         self.direct = self.config.get("mode") == "ap"
+        self.network = network
         self.wlan = start_wifi(network, self.config)
 
     def address(self):
@@ -183,7 +193,13 @@ class Wireless:
                 # AP isconnected() reports associated clients, not AP readiness.
                 if not self.wlan.active() or self.address() == "0.0.0.0":
                     self.close()
+                    if self.retry is None:
+                        self.retry = api.now()
+                    elif api.diff(api.now(), self.retry) >= 30000:
+                        self.retry = api.now()
+                        self.wlan = start_wifi(self.network, self.config)
                     return
+                self.retry = None
             elif not self.wlan.isconnected():
                 self.close()
                 if self.retry is None or api.diff(api.now(), self.retry) >= 30000:

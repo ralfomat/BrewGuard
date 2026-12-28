@@ -62,6 +62,22 @@ class DirectWiFiTests(unittest.TestCase):
         self.sta.connect.assert_not_called()
         self.ap.isconnected.assert_not_called()
 
+    def test_ap_loss_retries_with_same_private_config_and_backoff(self):
+        radio = self.service(True)
+        radio.network = self.network
+        radio.api.now.return_value = 10
+        radio.api.diff.side_effect = lambda a, b: a - b
+        self.enabled = False
+        with patch.object(wireless, "start_wifi", return_value=self.ap) as restart:
+            radio.poll()
+            radio.api.now.return_value = 30009
+            radio.poll()
+            restart.assert_not_called()
+            radio.api.now.return_value = 30010
+            radio.poll()
+            restart.assert_called_once_with(self.network, self.config)
+        self.sta.connect.assert_not_called()
+
     def test_legacy_config_still_joins_station(self):
         del self.config["mode"]
         self.enabled = True

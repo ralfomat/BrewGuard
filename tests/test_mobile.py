@@ -121,9 +121,102 @@ class MobileTests(unittest.TestCase):
         for raw in (b"[]", b'{"a":[1]}', b'{"a":{}', b"bad"):
             with self.assertRaises(ValueError):
                 parse(raw)
+        for duplicate in (b'{"op":"a","op":"b"}', b'{"a":1,"\\u0061":2}'):
+            with self.assertRaises(ValueError):
+                parse(duplicate)
+        self.assertEqual(parse(b'{"a":"b:c"}'), {"a": "b:c"})
         self.assertEqual(parse(b'{"name":"[}]"}')["name"], "[}]")
         self.assertEqual(self.call("status", extra=0)["error"], "invalid")
         self.assertEqual(self.call("brew")["error"], "unknown")
+
+    def test_phone_list_aliases_revoke_and_legacy_migration(self):
+        path = Path("phones.json")
+        path.write_text(json.dumps(list(self.api.clients)))
+        self.api = self.restart()
+        other = "e" * 64
+        self.call("pair", token=other, code=self.api.open_pairing())
+        phones = self.call("status")["data"]["phones"]
+        self.assertEqual(len(phones), 2)
+        self.assertNotIn(next(iter(self.api.clients)), json.dumps(phones))
+        current = next(p["id"] for p in phones if p["current"])
+        second = next(p["id"] for p in phones if not p["current"])
+        self.assertTrue(self.call("phoneName", phone=second, name="Küche ☕")["ok"])
+        self.api = self.restart()
+        self.assertIn("Küche ☕", self.api.clients.values())
+        self.assertFalse(self.call("removePhone", phone=second, confirm=1)["ok"])
+        self.assertFalse(self.call("removePhone", phone=current, confirm=True)["ok"])
+        self.assertTrue(self.call("removePhone", phone=second, confirm=True)["ok"])
+        self.api = self.restart()
+        self.assertEqual(self.call("status", token=other)["error"], "auth")
+        self.assertTrue(self.call("status")["ok"])
+
+    def test_restore_transaction(self):
+        self.assertTrue(self.call("restoreStart", count=1, seconds=17)["ok"])
+        self.assertTrue(self.call("restoreRow", offset=0, id="0", role="admin",
+                                  name="Zoë ☕", count=42)["ok"])
+        self.assertEqual(self.users.get_user(0).coffee_count, 5)
+        self.assertFalse(self.call("restoreCommit", confirm=1)["ok"])
+        self.assertTrue(self.call("restoreCommit", confirm=True)["ok"])
+        self.assertEqual(self.app.brew_time, 17)
+        self.users.load_users()
+        self.assertEqual(self.users.get_user(0).name, "Zoë ☕")
+        self.assertEqual(self.users.get_user(0).coffee_count, 42)
+        self.assertIsNone(self.users.get_user(7))
+        self.assertEqual(Path("brew_time.txt").read_text(), "17")
+
+    def test_restore_lock_cancel_expiry_and_validation(self):
+        other = "f" * 64
+        self.call("pair", token=other, code=self.api.open_pairing())
+        self.assertFalse(self.call("restoreStart", count=257, seconds=1)["ok"])
+        self.call("restoreStart", count=2, seconds=10)
+        self.assertEqual(self.call("duration", seconds=42)["error"], "busy")
+        self.assertEqual(self.call("restoreCancel", token=other)["error"], "busy")
+        self.assertEqual(self.call("restoreCommit", confirm=True)["error"], "conflict")
+        row = dict(offset=0, id="1", role="admin", name="", count=0)
+        for changes in (dict(offset=1), dict(count=True), dict(count=-1), dict(role="owner"),
+                        dict(id="01"), dict(id=str(1 << 80)), dict(name="x\n")):
+            self.assertFalse(self.call("restoreRow", **dict(row, **changes))["ok"])
+        self.assertTrue(self.call("restoreRow", **row)["ok"])
+        self.assertFalse(self.call("restoreRow", **dict(row, offset=1))["ok"])
+        self.call("restoreRow", **dict(row, offset=1, id="2"))
+        self.assertEqual(self.call("restoreCommit", confirm=True)["error"], "last_admin")
+        self.assertTrue(self.call("restoreCancel")["ok"])
+        self.call("restoreStart", count=1, seconds=10)
+        self.clock += 60001
+        self.assertEqual(self.call("restoreCommit", confirm=True)["error"], "conflict")
+        self.assertEqual(self.call("restoreCommit", confirm=True)["error"], "expired")
+        self.assertEqual(Path("users.txt").read_text(), "0,5,admin\n7,9,user\n")
+
+    def test_power_loss_during_each_restore_rename(self):
+        from storage import recover_restore
+        original = os.replace
+        for fail in range(1, 6):
+            with self.subTest(fail=fail), tempfile.TemporaryDirectory() as folder:
+                before = os.getcwd()
+                try:
+                    os.chdir(folder)
+                    Path("users.txt").write_text("0,5,admin\n")
+                    Path("brew_time.txt").write_text("30")
+                    self.api = self.restart()
+                    self.call("pair", code=self.api.open_pairing())
+                    self.call("restoreStart", count=1, seconds=15)
+                    self.call("restoreRow", offset=0, id="0", role="admin", name="", count=8)
+                    calls = []
+                    def fail_at(src, dst):
+                        calls.append(src)
+                        if len(calls) == fail:
+                            raise OSError("power cut")
+                        original(src, dst)
+                    with patch.object(os, "replace", side_effect=fail_at):
+                        self.assertEqual(self.call("restoreCommit", confirm=True)["error"], "storage")
+                    self.assertEqual(self.call("status")["error"], "storage")
+                    recover_restore()
+                    recover_restore()
+                    self.assertEqual(Path("brew_time.txt").read_text(), "30" if fail <= 3 else "15")
+                    self.assertEqual(Path("users.txt").read_text(),
+                                     "0,5,admin\n" if fail <= 3 else "0,8,admin\n")
+                finally:
+                    os.chdir(before)
 
     def test_only_approved_module_can_be_replaced(self):
         data = b"# test module"

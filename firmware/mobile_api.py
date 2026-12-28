@@ -1,10 +1,12 @@
 """One authenticated command per TLS socket. No hardware drivers here."""
 import os
 import json
-from binascii import hexlify
+from binascii import hexlify, unhexlify
 from hashlib import sha256
 from admin import Admin, Invalid
-from storage import write_snapshot
+from storage import write_snapshot, commit_restore
+from user_manager import validate_name
+from restore import Restore, MAX_TAGS
 
 CLIENTS = "phones.json"
 PAGE = 8
@@ -13,6 +15,10 @@ FIELDS = {
     "create": ("id", "name", "role"), "edit": ("id", "name", "role"),
     "delete": ("id", "confirm"), "reset": ("id", "confirm"),
     "resetAll": ("confirm",), "duration": ("seconds",), "revoke": (),
+    "phoneName": ("phone", "name"), "removePhone": ("phone", "confirm"),
+    "restoreStart": ("count", "seconds"), "restoreCancel": (),
+    "restoreRow": ("offset", "id", "count", "name", "role"),
+    "restoreCommit": ("confirm",),
     "upload": ("offset", "chunk", "digest", "confirm"),
 }
 
@@ -26,6 +32,10 @@ def digest(data):
     return hexlify(sha256(data).digest()).decode()
 
 
+def phone_id(key):
+    return digest(key.encode())[:24]
+
+
 def load_clients():
     try:
         with open(CLIENTS) as file:
@@ -33,9 +43,15 @@ def load_clients():
     except OSError as exc:
         if exc.args[0] != 2:
             raise
-        return []
-    require(type(data) is list and len(data) <= 8 and
-            all(type(item) is str and len(item) == 64 for item in data))
+        return {}
+    if type(data) is list:
+        data = {item: "" for item in data}
+    require(type(data) is dict and len(data) <= 8)
+    for key, name in data.items():
+        require(type(key) is str and len(key) == 64 and
+                all(c in "0123456789abcdef" for c in key))
+        data[key] = unhexlify(name).decode()
+        validate_name(data[key])
     return data
 
 
@@ -46,6 +62,8 @@ class API:
         self.now, self.diff = now, diff
         self.clients = load_clients()
         self.pin = self.scan = self.upload = None
+        self.restore = None
+        self.recovery_required = False
         self.local = False
         self.failures = 0
         self.epoch = hexlify(os.urandom(16)).decode()
@@ -57,9 +75,11 @@ class API:
         self.rev = self.epoch + "-" + str(self.counter)
 
     def save_clients(self, updated):
-        write_snapshot(CLIENTS, (json.dumps(updated),))
+        # Encode non-ASCII aliases explicitly to keep snapshot length in bytes.
+        encoded = {k: hexlify(v.encode()).decode() for k, v in updated.items()}
+        write_snapshot(CLIENTS, (json.dumps(encoded),))
         self.clients = updated
-        self.scan = self.upload = self.pin = None
+        self.scan = self.upload = self.pin = self.restore = None
         self.changed()
 
     def open_pairing(self):
@@ -76,6 +96,9 @@ class API:
             self.cancel()
         if self.upload and self.diff(now, self.upload_time) >= 60000:
             self.upload = None
+            self.changed()
+        if self.restore and self.diff(now, self.restore_time) >= 60000:
+            self.restore = None
             self.changed()
         if self.failures and self.diff(now, self.failed_at) >= 10000:
             self.failures = 0
@@ -101,6 +124,10 @@ class API:
             if code == "auth":
                 self.failures += 1
                 self.failed_at = self.now()
+        except MemoryError:
+            self.restore = None
+            self.changed()
+            code = "capacity"
         except OSError:
             code = "storage"
         except (ValueError, KeyError, TypeError, OverflowError):
@@ -108,6 +135,7 @@ class API:
         return {"v": 1, "ok": False, "error": code}
 
     def dispatch(self, r):
+        require(not self.recovery_required, "storage")
         require(type(r) is dict)
         require(type(r.get("v")) is int and r["v"] == 1, "version")
         require(self.failures < 5, "limited")
@@ -125,7 +153,9 @@ class API:
                     self.pin = None
                 raise Invalid("auth")
             require(len(self.clients) < 8 and owner not in self.clients, "capacity")
-            self.save_clients(self.clients + [owner])
+            updated = self.clients.copy()
+            updated[owner] = ""
+            self.save_clients(updated)
             return {"name": self.name}
         require(owner in self.clients, "auth")
         require(type(op) is str and op in FIELDS, "unknown")
@@ -140,7 +170,11 @@ class API:
             return dict(name=self.name, firmware=self.version, seconds=self.app.brew_time,
                         count=len(users), total=sum(u.coffee_count for u in users.values()),
                         admins=sum(u.privileges == "admin" for u in users.values()),
-                        busy=self.local or bool(scan and scan["owner"] != owner),
+                        phones=[dict(id=phone_id(k), name=v, current=k == owner)
+                                for k, v in self.clients.items()],
+                        restoreLimit=MAX_TAGS,
+                        busy=self.local or self.restore is not None or self.upload is not None
+                        or bool(scan and scan["owner"] != owner),
                         enrollment=scan["state"] if scan and scan["owner"] == owner else "idle",
                         id=scan.get("id") if scan and scan["owner"] == owner else None)
         require(r["rev"] == self.rev, "conflict")
@@ -158,13 +192,52 @@ class API:
         require(not self.local and not self.pin, "busy")
         if self.scan:
             require(self.scan["owner"] == owner and op in ("cancel", "create"), "busy")
-        if op == "start":
+        if self.upload:
+            require(op == "upload", "busy")
+        if self.restore:
+            require(self.restore.owner == owner and op in
+                    ("restoreRow", "restoreCommit", "restoreCancel"), "busy")
+        if op == "restoreStart":
+            self.restore = Restore(owner, r)
+            self.restore_time = self.now()
+        elif op in ("restoreRow", "restoreCommit", "restoreCancel"):
+            stage = self.restore
+            require(stage, "expired")
+            if op == "restoreRow":
+                stage.add(r)
+                self.restore_time = self.now()
+            elif op == "restoreCancel":
+                self.restore = None
+            else:
+                require(r["confirm"] is True, "confirmation")
+                stage.validate(users)
+                # If flash fails after the marker, reload before any local or
+                # remote operation. Boot completes committed renames first.
+                self.recovery_required = True
+                commit_restore(stage.rows, stage.seconds)
+                self.app.users.users = stage.rows
+                self.app.brew_time = stage.seconds
+                self.restore = None
+                self.recovery_required = False
+        elif op == "start":
             self.scan = {"owner": owner, "time": self.now(), "state": "waiting"}
         elif op == "cancel":
             require(self.scan, "expired")
             self.scan = None
-        elif op == "revoke":
-            self.save_clients([item for item in self.clients if item != owner])
+        elif op in ("revoke", "removePhone", "phoneName"):
+            updated = self.clients.copy()
+            key = owner
+            if op != "revoke":
+                keys = [k for k in updated if phone_id(k) == r["phone"]]
+                require(len(keys) == 1, "missing")
+                key = keys[0]
+            if op == "phoneName":
+                validate_name(r["name"])
+                updated[key] = r["name"]
+            else:
+                require(op == "revoke" or (key != owner and r["confirm"] is True), "confirmation")
+                del updated[key]
+            self.save_clients(updated)
             return
         elif op == "upload":
             require(r["confirm"] is True, "confirmation")
