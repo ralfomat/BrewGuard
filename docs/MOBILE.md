@@ -1,6 +1,6 @@
 # Mobile management on Pico 2 W
 
-Firmware 0.6.0 is a hardware acceptance candidate. Operate on a test bench with the machine disconnected until physical validation is complete. Use a current official Pico 2 W MicroPython build with network, mbedTLS server sockets, SHA-256, os.urandom and LittleFS. Local-only setups need no keys. The target board has Wi-Fi and Bluetooth, this interface uses Wi-Fi only.
+Firmware 0.6.1 is a hardware acceptance candidate compatible with the 0.6.0 app. Operate on a test bench with the machine disconnected until physical validation is complete. Use a current official Pico 2 W MicroPython build with network, mbedTLS server sockets, SHA-256, os.urandom and LittleFS. Local-only setups need no keys. The target board has Wi-Fi and Bluetooth, this interface uses Wi-Fi only.
 
 ## Customer setup and printing
 
@@ -12,7 +12,7 @@ For a prepared unit, supply the matching **private Wi-Fi card**, underside label
 
 ### Workshop checklist
 
-Prepare the board with all 0.6.0 modules, the OLED library, a unique TLS identity, the matching AP configuration and a registered admin tag before delivery. Use the direct Wi-Fi procedure below. For an already provisioned AP, skip identity generation. Print from the existing private provisioning directory.
+Prepare the board with all 0.6.1 modules, the OLED library, a unique TLS identity, the matching AP configuration and a registered admin tag before delivery. Use the direct Wi-Fi procedure below. For an already provisioned AP, skip identity generation. Print from the existing private provisioning directory.
 
 ```powershell
 $dir = "$HOME\BrewGuardPrivate"
@@ -35,15 +35,15 @@ Up to eight paired phones can be named and individually revoked. Existing 0.5 di
 
 ## Watchdog and maintenance
 
-The 8-second [MicroPython watchdog](https://docs.micropython.org/en/latest/library/machine.WDT.html) runs on normal startup. Only foreground progress feeds it. A stalled controller resets and does not resume a brew. A reset during a pulse can leave a partial brew uncounted. Verify actual reset timing, electrical idle level and flash recovery on isolated hardware.
+In firmware 0.6.1, the 8-second [MicroPython watchdog](https://docs.micropython.org/en/latest/library/machine.WDT.html) arms on foreground progress 10 seconds after the first successful application initialization or immediately before an earlier brew. During initialization and this USB service window the relay stays off and a stalled boot may need a manual power cycle. After arming, only foreground work feeds the timer, including handled I/O retries with the output off. A stalled controller resets and does not resume a brew. A reset during a pulse can leave a partial brew uncounted. Verify actual reset timing, electrical idle level and flash recovery on isolated hardware.
 
-For USB service, disconnect the machine and hold **Up + Down** during a cold power-on. Release after startup. This leaves the application stopped, GP22 low and the watchdog unarmed for the console. After service, power-cycle without holding buttons. An already started watchdog cannot be disarmed by Ctrl-C. The private AP retries after 30 seconds if it loses its active state or IP. Local control remains available without the app.
+For USB service, disconnect the machine and hold **Up + Down** during a cold power-on. Release after startup. This leaves the application stopped, GP22 low and the watchdog unarmed for the console. After service, power-cycle without holding buttons. An already started watchdog cannot be disarmed by Ctrl-C. An IDE that repeatedly interrupts the active firmware can cause an eight-second reset loop. Disable automatic serial connections. Use the physical service boot for uploads even if the IDE can connect earlier. The private AP retries after 30 seconds if it loses its active state or IP. Local control remains available without the app.
 
 ## Direct Wi-Fi without a router
 
 The Pico 2 W can host an independent password-protected network. No home SSID or internet service is required. Only one Wi-Fi mode runs at a time. Existing wifi.json files without a mode still select station mode. Failed station connections never open a hotspot.
 
-Start with all BrewGuard 0.6.0 modules installed. Use **Up + Down** at cold startup for USB service. For a fresh install follow steps 1 and 2 below first. Stop brewing, disconnect the machine, back up the filesystem privately and close any USB console. Use the private directory that holds this board's device.der and device.key. For a new identity use a path that does not exist. Install cryptography and mpremote on the PC if missing. From the firmware repository in PowerShell run
+Start with all BrewGuard 0.6.1 modules installed. Use **Up + Down** at cold startup for USB service. For a fresh install follow steps 1 and 2 below first. Stop brewing, disconnect the machine, back up the filesystem privately and close any USB console. Use the private directory that holds this board's device.der and device.key. For a new identity use a path that does not exist. Install cryptography and mpremote on the PC if missing. From the firmware repository in PowerShell run
 
 ```powershell
 mpremote connect list

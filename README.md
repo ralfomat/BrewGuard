@@ -53,7 +53,7 @@ setting up the Pico. [Pico datasheet](https://datasheets.raspberrypi.com/pico/pi
 
 ### 3. Register the first admin tag
 
-With firmware 0.6.0, hold **Up + Down** during a cold start for USB service.
+With firmware 0.6.0 or later, hold **Up + Down** during a cold start for USB service.
 This keeps the watchdog unarmed for the console. Release both keys after startup.
 
 Close the MicroPico serial console to free the USB serial port. From a terminal
@@ -163,12 +163,14 @@ BrewGuard Keyboard v0.1
 ## Optional mobile administration
 
 The [BrewGuard app](https://github.com/ralfomat/BrewGuardApp) targets Android
-and iOS. The wireless target is the **Pico 2 W**. Firmware 0.6.0 can
+and iOS. The wireless target is the **Pico 2 W**. Firmware 0.6.1 can
 [host a private Wi-Fi network](docs/MOBILE.md#direct-wi-fi-without-a-router)
 for the phone or join an existing LAN. Local controls work offline. Follow the
 [USB provisioning and migration guide](docs/MOBILE.md) before enabling TLS.
 The app supports encrypted backup and restore, named phones and individual
-revocation. A firmware watchdog monitors foreground progress.
+revocation. In 0.6.1, the watchdog arms ten seconds after initialization or
+before the first brew, whichever comes first. See [USB maintenance](docs/MOBILE.md#watchdog-and-maintenance)
+before attaching a serial IDE.
 The host simulator is separate from the machine. Hardware qualification is
 still pending. No phone command starts a brew.
 
