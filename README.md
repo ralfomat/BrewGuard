@@ -12,7 +12,7 @@ and administrators manage tags and counters.
 
 ## Quick Start
 
-**Have a prepared BrewGuard 0.7.0?** Install [BrewGuardApp](https://github.com/ralfomat/BrewGuardApp), join the network with the private Wi-Fi card and scan the underside label in the app. Use your admin tag and choose **Admin tools → Pair phone** to obtain the six-digit approval code. [Setup and label printing](docs/MOBILE.md#customer-setup-and-printing)
+**Have a prepared BrewGuard 0.7.1?** Install [BrewGuardApp](https://github.com/ralfomat/BrewGuardApp), join the network with the private Wi-Fi card and scan the underside label in the app. Use your admin tag and choose **Admin tools → Pair phone** to obtain the six-digit approval code. [Setup and label printing](docs/MOBILE.md#customer-setup-and-printing)
 
 The following steps are for builders and service technicians.
 
@@ -87,7 +87,8 @@ the Pico. [Device data guide](data/README.md)
    reader. On the **Admin** screen, select **Admin tools**, then **Brew time**.
    Use Up and Down to set the relay pulse duration required by your machine,
    and press OK to save.
-2. With the coffee machine still disconnected, exit the admin tools and select
+2. With the coffee machine still disconnected, choose **Back** at the end of
+   the **Admin tools** list and select
    **Brew coffee** to check that the relay turns off at the end of the
    countdown. This dry run increments the admin counter. Remove the tag briefly
    before scanning it again.
@@ -165,12 +166,12 @@ BrewGuard Keyboard v0.1
 ## Optional mobile administration
 
 The [BrewGuard app](https://github.com/ralfomat/BrewGuardApp) targets Android
-and iOS. The wireless target is the **Pico 2 W**. Firmware 0.7.0 can
+and iOS. The wireless target is the **Pico 2 W**. Firmware 0.7.1 can
 [host a private Wi-Fi network](docs/MOBILE.md#direct-wi-fi-without-a-router)
 for the phone or join an existing LAN. Local controls work offline. Follow the
 [USB provisioning and migration guide](docs/MOBILE.md) before enabling TLS.
 The app supports encrypted backup and restore, named phones and individual
-revocation. In 0.7.0, the watchdog arms ten seconds after initialization or
+revocation. In 0.7.1, the watchdog arms ten seconds after initialization or
 before the first brew, whichever comes first. See [USB maintenance](docs/MOBILE.md#watchdog-and-maintenance)
 before attaching a serial IDE.
 The host simulator is separate from the machine. Hardware qualification is

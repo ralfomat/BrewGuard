@@ -1,6 +1,6 @@
 # Mobile management on Pico 2 W
 
-Firmware 0.7.0 is a hardware acceptance candidate for the 0.7.0 app (build 4 or later). Operate on a test bench with the machine disconnected until physical validation is complete. Use a current official Pico 2 W MicroPython build with network, mbedTLS server sockets, SHA-256, os.urandom and LittleFS. Local-only setups need no keys. The target board has Wi-Fi and Bluetooth, this interface uses Wi-Fi only.
+Firmware 0.7.1 is a hardware acceptance candidate for the 0.7.0 app (build 4 or later). Operate on a test bench with the machine disconnected until physical validation is complete. Use a current official Pico 2 W MicroPython build with network, mbedTLS server sockets, SHA-256, os.urandom and LittleFS. Local-only setups need no keys. The target board has Wi-Fi and Bluetooth, this interface uses Wi-Fi only.
 
 ## Customer setup and printing
 
@@ -12,7 +12,7 @@ For a prepared unit, supply the matching **private Wi-Fi card**, underside label
 
 ### Workshop checklist
 
-Prepare the board with the [0.7.0 USB archive](#one-time-installation-and-recovery), a unique TLS identity, the matching AP configuration and a registered admin tag before delivery. Use the direct Wi-Fi procedure below. For an already provisioned AP, skip identity generation. Print from the existing private provisioning directory.
+Prepare the board with the [0.7.1 USB archive](#one-time-installation-and-recovery), a unique TLS identity, the matching AP configuration and a registered admin tag before delivery. Use the direct Wi-Fi procedure below. For an already provisioned AP, skip identity generation. Print from the existing private provisioning directory.
 
 ```powershell
 $dir = "$HOME\BrewGuardPrivate"
@@ -35,7 +35,7 @@ Up to eight paired phones can be named and individually revoked. Existing 0.5 di
 
 ## Watchdog and maintenance
 
-In firmware 0.7.0, the 8-second [MicroPython watchdog](https://docs.micropython.org/en/latest/library/machine.WDT.html) arms on foreground progress 10 seconds after the first successful application initialization or immediately before an earlier brew. During initialization and this USB service window the relay stays off and a stalled boot may need a manual power cycle. After arming, only foreground work feeds the timer, including handled I/O retries with the output off. A stalled controller resets and does not resume a brew. A reset during a pulse can leave a partial brew uncounted. Verify actual reset timing, electrical idle level and flash recovery on isolated hardware.
+In firmware 0.7.1, the 8-second [MicroPython watchdog](https://docs.micropython.org/en/latest/library/machine.WDT.html) arms on foreground progress 10 seconds after the first successful application initialization or immediately before an earlier brew. During initialization and this USB service window the relay stays off and a stalled boot may need a manual power cycle. After arming, only foreground work feeds the timer, including handled I/O retries with the output off. A stalled controller resets and does not resume a brew. A reset during a pulse can leave a partial brew uncounted. Verify actual reset timing, electrical idle level and flash recovery on isolated hardware.
 
 For USB service, disconnect the machine and hold **Up + Down** during a cold power-on. Release after startup. This leaves the application stopped, GP22 low and the watchdog unarmed for the console. After service, power-cycle without holding buttons. An already started watchdog cannot be disarmed by Ctrl-C. An IDE that repeatedly interrupts the active firmware can cause an eight-second reset loop. Disable automatic serial connections. Use the physical service boot for uploads even if the IDE can connect earlier. The private AP retries after 30 seconds if it loses its active state or IP. Local control remains available without the app.
 
@@ -43,7 +43,7 @@ For USB service, disconnect the machine and hold **Up + Down** during a cold pow
 
 The Pico 2 W can host an independent password-protected network. No home SSID or internet service is required. Only one Wi-Fi mode runs at a time. Existing wifi.json files without a mode still select station mode. Failed station connections never open a hotspot.
 
-Start with all BrewGuard 0.7.0 modules installed. Use **Up + Down** at cold startup for USB service. For a fresh install follow steps 1 and 2 below first. Stop brewing, disconnect the machine, back up the filesystem privately and close any USB console. Use the private directory that holds this board's device.der and device.key. For a new identity use a path that does not exist. If the private directory already contains release keys, choose a new board-specific subdirectory for provisioning and use it for label printing too. Install cryptography and mpremote on the PC if missing. From the firmware repository in PowerShell run
+Start with all BrewGuard 0.7.1 modules installed. Use **Up + Down** at cold startup for USB service. For a fresh install follow steps 1 and 2 below first. Stop brewing, disconnect the machine, back up the filesystem privately and close any USB console. Use the private directory that holds this board's device.der and device.key. For a new identity use a path that does not exist. If the private directory already contains release keys, choose a new board-specific subdirectory for provisioning and use it for label printing too. Install cryptography and mpremote on the PC if missing. From the firmware repository in PowerShell run
 
 ```powershell
 mpremote connect list
@@ -71,7 +71,7 @@ To switch back to an existing LAN, restore the original wifi.json by USB and res
 2. Install the [USB archive](#one-time-installation-and-recovery) with the public verification key at the device root. Preserve runtime files and lib/oled. Do not format flash. On a fresh board, verify local operation before adding wifi.json. Confirm the local admin list, first tag and brew time. Unnamed decimal UID,count,role records upgrade to an empty name in RAM, with no flash rewrite. A name adds a fourth field v2: followed by lowercase hexadecimal UTF-8, max 64 bytes before encoding. This keeps ASCII writes and one atomic rename per snapshot. Bad or duplicate rows stop loading. Correct the original file offline before retrying. A .tmp file alone never replaces the authoritative file.
 3. On a private workstation install Python 3.12 and run `py -m pip install -U cryptography`. Use a new directory outside Git and cloud sync, accessible only to your account. From this checkout run `py tools/mobile/provision.py "$HOME\BrewGuardPrivate\station01"` with a new per-board directory. Enter the Wi-Fi network and password locally. For multiple devices set distinct --host and --name values. Save the printed certificate fingerprint for secure transfer to the phone.
 4. Via USB copy device.der and device.key, then wifi.json last, to the Pico root. Reset. These files contain private data. Never print them to logs. Use the same secured LAN and allow TCP 8443 only there. Do not forward the port.
-5. On the phone select Device → Pair device. Use brewguard.local, a custom hostname or the DHCP IPv4 address. Enter the complete SHA-256 fingerprint from USB setup. Scan the admin tag and choose Admin tools → Pair phone (below Back). Enter the six-digit OLED code within 60 seconds. Three wrong guesses close the window. OK cancels. Pairing grants full administrator access. Use Device → Revoke access to remove one phone or Admin tools → Revoke phones on the device to revoke all. Local removal alone leaves the credential valid.
+5. On the phone select Device → Pair device. Use brewguard.local, a custom hostname or the DHCP IPv4 address. Enter the complete SHA-256 fingerprint from USB setup. Scan the admin tag and choose **Admin tools → Pair phone**. **Back** is the last entry, after **Revoke phones**. Enter the six-digit OLED code within 60 seconds. Three wrong guesses close the window. OK cancels. Pairing grants full administrator access. Use Device → Revoke access to remove one phone or Admin tools → Revoke phones on the device to revoke all. Local removal alone leaves the credential valid.
 6. Verify counts, roles and duration, add a spare tag and confirm a local brew with the machine disconnected. Remote management pauses during local interaction and brewing. The app can show offline until the reader returns to Ready.
 
 ## Recovery and maintenance

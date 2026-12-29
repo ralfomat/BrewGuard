@@ -18,11 +18,12 @@ import health
 import slots
 from user_manager import UserManager
 
-FIRMWARE_VERSION = "0.7.0"
+FIRMWARE_VERSION = "0.7.1"
 BREW_TIME_FILE = "brew_time.txt"
 RFID_POLL_MS = 75
-ADMIN_ACTIONS = ("Add user", "Reset user", "User list", "Reset all", "Brew time", "Back")
-PHONE_ACTIONS = ADMIN_ACTIONS + ("Pair phone", "Revoke phones")
+_TOOLS = ("Add user", "Reset user", "User list", "Reset all", "Brew time")
+ADMIN_ACTIONS = _TOOLS + ("Back",)
+PHONE_ACTIONS = _TOOLS + ("Pair phone", "Revoke phones", "Back")
 
 
 class SessionExpired(Exception):
@@ -220,29 +221,32 @@ class App:
         await self.notice("RFID", "Timeout", "No new tag")
         raise SessionExpired()
 
-    async def admin_button(self, timeout_ms=5000):
+    async def admin_step(self, timeout_ms=5000):
+        """Use the same signed step for menu positions, users and brew time. OK confirms."""
         action = await self.buttons.wait(timeout_ms=timeout_ms)
         if action is None:
             raise SessionExpired()
-        return action
+        if action == "enter":
+            return 0
+        return 1 if action == "up" else -1
 
     async def choose(self, title, options, selected=0, timeout_ms=5000):
         while True:
             self.menu.options(title, options, selected)
-            action = await self.admin_button(timeout_ms)
-            if action == "enter":
+            step = await self.admin_step(timeout_ms)
+            if step == 0:
                 return selected
-            selected = (selected + (1 if action == "down" else -1)) % len(options)
+            selected = (selected + step) % len(options)
 
     async def edit_brew_time(self):
         draft = self.brew_time
         while True:
             self.menu.show_set_time_menu(draft)
-            action = await self.admin_button(15000)
-            if action == "enter":
+            step = await self.admin_step(15000)
+            if step == 0:
                 self.admin.change("admin", "duration", seconds=draft)
                 return
-            draft = max(1, min(255, draft + (1 if action == "up" else -1)))
+            draft = max(1, min(255, draft + step))
 
     async def edit_user(self, adding):
         title = "Add user" if adding else "Reset user"
@@ -268,36 +272,38 @@ class App:
         index = 0
         while True:
             self.menu.show_all_users(users, index)
-            action = await self.admin_button()
-            if action == "enter":
+            step = await self.admin_step()
+            if step == 0:
                 return
-            index = max(0, min(len(users) - 1, index + (1 if action == "down" else -1)))
+            index = max(0, min(len(users) - 1, index + step))
 
     async def admin_tools(self):
         selected = 0
         while True:
             actions = PHONE_ACTIONS if self.wireless else ADMIN_ACTIONS
             selected = await self.choose("Admin tools", actions, selected % len(actions), 15000)
-            if selected == 5:
+            action = actions[selected]
+            if action == "Back":
                 return
-            if selected == 0:
+            if action == "Add user":
                 await self.edit_user(True)
-            elif selected == 1:
+            elif action == "Reset user":
                 await self.edit_user(False)
-            elif selected == 2:
+            elif action == "User list":
                 await self.show_users()
-            elif selected == 3:
+            elif action == "Reset all":
                 if await self.choose("Reset all?", ("Cancel", "Reset counters")) == 1:
                     self.admin.change("admin", "resetAll", confirm=True)
                     await self.notice("Counters", "Reset", "Counters cleared")
-            elif selected == 4:
+            elif action == "Brew time":
                 await self.edit_brew_time()
-            elif selected == 6:
+            elif action == "Pair phone":
                 await self.pair_phone()
                 raise SessionExpired()
-            elif await self.choose("Revoke phones?", ("Cancel", "Revoke all")) == 1:
-                self.wireless.api.save_clients({})
-                await self.notice("Phones", "Revoked", "Pair again")
+            elif action == "Revoke phones":
+                if await self.choose("Revoke phones?", ("Cancel", "Revoke all")) == 1:
+                    self.wireless.api.save_clients({})
+                    await self.notice("Phones", "Revoked", "Pair again")
 
     async def run(self):
         while True:
