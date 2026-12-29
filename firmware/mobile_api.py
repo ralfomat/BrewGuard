@@ -4,7 +4,9 @@ import json
 from binascii import hexlify, unhexlify
 from hashlib import sha256
 from admin import Admin, Invalid
-from storage import write_snapshot, commit_restore
+from storage import write_snapshot, commit_restore, exists
+import module_update
+import slots
 from user_manager import validate_name
 from restore import Restore, MAX_TAGS
 
@@ -19,7 +21,8 @@ FIELDS = {
     "restoreStart": ("count", "seconds"), "restoreCancel": (),
     "restoreRow": ("offset", "id", "count", "name", "role"),
     "restoreCommit": ("confirm",),
-    "upload": ("offset", "chunk", "digest", "confirm"),
+    "package": ("offset", "chunk", "digest", "size", "confirm"),
+    "packageCancel": (),
 }
 
 
@@ -63,6 +66,9 @@ class API:
         self.clients = load_clients()
         self.pin = self.scan = self.upload = None
         self.restore = None
+        self.update_key = exists(slots.PUBLIC_KEY)
+        pending = slots.read_marker(slots.PENDING)
+        self.pending = pending[1] if pending else None
         self.recovery_required = False
         self.local = False
         self.failures = 0
@@ -95,13 +101,17 @@ class API:
         if self.scan and self.diff(now, self.scan["time"]) >= 60000:
             self.cancel()
         if self.upload and self.diff(now, self.upload_time) >= 60000:
-            self.upload = None
-            self.changed()
+            self.cancel_upload()
         if self.restore and self.diff(now, self.restore_time) >= 60000:
             self.restore = None
             self.changed()
         if self.failures and self.diff(now, self.failed_at) >= 10000:
             self.failures = 0
+
+    def cancel_upload(self):
+        self.upload = None
+        self.changed()
+        module_update.discard()
 
     def cancel(self):
         self.scan = None
@@ -172,7 +182,8 @@ class API:
                         admins=sum(u.privileges == "admin" for u in users.values()),
                         phones=[dict(id=phone_id(k), name=v, current=k == owner)
                                 for k, v in self.clients.items()],
-                        restoreLimit=MAX_TAGS,
+                        restoreLimit=MAX_TAGS, packageFormat=1,
+                        updateKey=self.update_key, pendingFirmware=self.pending,
                         busy=self.local or self.restore is not None or self.upload is not None
                         or bool(scan and scan["owner"] != owner),
                         enrollment=scan["state"] if scan and scan["owner"] == owner else "idle",
@@ -193,7 +204,7 @@ class API:
         if self.scan:
             require(self.scan["owner"] == owner and op in ("cancel", "create"), "busy")
         if self.upload:
-            require(op == "upload", "busy")
+            require(self.upload[0] == owner and op in ("package", "packageCancel"), "busy")
         if self.restore:
             require(self.restore.owner == owner and op in
                     ("restoreRow", "restoreCommit", "restoreCancel"), "busy")
@@ -239,10 +250,18 @@ class API:
                 del updated[key]
             self.save_clients(updated)
             return
-        elif op == "upload":
+        elif op == "packageCancel":
+            require(self.upload, "expired")
+            self.cancel_upload()
+            return
+        elif op == "package":
             require(r["confirm"] is True, "confirmation")
-            from module_update import receive
-            self.upload = receive(self.upload, owner, r)
+            require(not self.pending, "busy")
+            try:
+                self.upload, self.pending = module_update.receive(self.upload, owner, r, self.version)
+            except Exception:
+                self.cancel_upload()
+                raise
             self.upload_time = self.now()
         else:
             uid = r.get("id")
@@ -257,5 +276,6 @@ class API:
             if op == "create":
                 self.scan = None
         self.changed()
-        if op == "upload":
-            return {"installed": self.upload is None}
+        if op == "package":
+            return {"next": self.upload[1] if self.upload else r["size"],
+                    "pendingFirmware": self.pending}

@@ -2,7 +2,6 @@
 import argparse
 import datetime
 import getpass
-import hashlib
 import json
 import re
 from pathlib import Path
@@ -29,23 +28,13 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("--host", default="brewguard")
     parser.add_argument("--name", default="BrewGuard")
-    modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--approve", type=Path)
-    modes.add_argument("--ap", action="store_true",
-                       help="Create wifi-ap.json for direct Wi-Fi, reusing an existing identity")
+    parser.add_argument("--ap", action="store_true",
+                        help="Create wifi-ap.json for direct Wi-Fi, reusing an existing identity")
     args = parser.parse_args()
     root = args.directory.resolve()
     if any((p / ".git").exists() for p in (root, *root.parents)):
         parser.error("Use a private directory outside Git")
-    if args.approve:
-        data = args.approve.read_bytes()
-        if not 0 < len(data) <= 65536 or args.approve.suffix != ".py":
-            parser.error("Select a trusted firmware .py module up to 64 KiB")
-        compile(data, args.approve.name, "exec")
-        with (root / "approved.json").open("x") as file:
-            json.dump(dict(file=args.approve.name, size=len(data),
-                           sha256=hashlib.sha256(data).hexdigest()), file)
-        return
+
     if not re.fullmatch("[a-z][a-z0-9-]{0,29}[a-z0-9]", args.host) or not 1 <= len(args.name) <= 32:
         parser.error("Invalid host or display name")
     target = root / ("wifi-ap.json" if args.ap else "wifi.json")

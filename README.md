@@ -12,7 +12,7 @@ and administrators manage tags and counters.
 
 ## Quick Start
 
-**Have a prepared BrewGuard 0.6.0?** Install [BrewGuardApp](https://github.com/ralfomat/BrewGuardApp), join the network with the private Wi-Fi card and scan the underside label in the app. Use your admin tag and choose **Admin tools → Pair phone** to obtain the six-digit approval code. [Setup and label printing](docs/MOBILE.md#customer-setup-and-printing)
+**Have a prepared BrewGuard 0.7.0?** Install [BrewGuardApp](https://github.com/ralfomat/BrewGuardApp), join the network with the private Wi-Fi card and scan the underside label in the app. Use your admin tag and choose **Admin tools → Pair phone** to obtain the six-digit approval code. [Setup and label printing](docs/MOBILE.md#customer-setup-and-printing)
 
 The following steps are for builders and service technicians.
 
@@ -44,8 +44,10 @@ setting up the Pico. [Pico datasheet](https://datasheets.raspberrypi.com/pico/pi
    Hold **BOOTSEL** while connecting the Pico over USB, then copy the UF2 to
    the drive that appears. The Pico reboots after the copy.
    [MicroPython downloads](https://micropython.org/download/)
-2. Open the repository root in VS Code with the MicroPico extension. On an
-   existing installation, back up `users.txt` and `brew_time.txt` first.
+2. Back up the entire device privately before upgrading. For phone updates use
+   the [one-time USB installation](docs/MOBILE.md#one-time-installation-and-recovery)
+   with the matching public key and skip step 3. For a fresh local-only installation,
+   open the repository root in VS Code with the MicroPico extension.
 3. Run **MicroPico: Upload Project to Board** from the Command Palette.
    The project's sync folder is `firmware/`. On the Pico, confirm that
    `main.py` is at the device root and the OLED library is under `/lib/oled/`.
@@ -163,16 +165,26 @@ BrewGuard Keyboard v0.1
 ## Optional mobile administration
 
 The [BrewGuard app](https://github.com/ralfomat/BrewGuardApp) targets Android
-and iOS. The wireless target is the **Pico 2 W**. Firmware 0.6.1 can
+and iOS. The wireless target is the **Pico 2 W**. Firmware 0.7.0 can
 [host a private Wi-Fi network](docs/MOBILE.md#direct-wi-fi-without-a-router)
 for the phone or join an existing LAN. Local controls work offline. Follow the
 [USB provisioning and migration guide](docs/MOBILE.md) before enabling TLS.
 The app supports encrypted backup and restore, named phones and individual
-revocation. In 0.6.1, the watchdog arms ten seconds after initialization or
+revocation. In 0.7.0, the watchdog arms ten seconds after initialization or
 before the first brew, whichever comes first. See [USB maintenance](docs/MOBILE.md#watchdog-and-maintenance)
 before attaching a serial IDE.
 The host simulator is separate from the machine. Hardware qualification is
 still pending. No phone command starts a brew.
+
+### Update from a phone
+
+Save one `BrewGuard-VERSION.bgfw` on your phone, connect to the controller
+and choose **Device → Update firmware**. Confirm the version and wait for
+**Firmware ready**. Power-cycle the controller and verify the new version.
+The Pico verifies the signature and tries the update in a separate slot.
+Tags, counts, brew time and paired phones stay in place.
+See [signed firmware packages](docs/MOBILE.md#signed-firmware-packages)
+for the first USB setup, release signing and recovery.
 
 ## Firmware Data and Testing
 

@@ -1,5 +1,3 @@
-import base64
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,7 +11,6 @@ with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1] / "firmw
     from admin import Invalid
     from user_manager import UserManager
     from mobile_api import API
-    import module_update
     from wireless import parse
 
 
@@ -218,19 +215,8 @@ class MobileTests(unittest.TestCase):
                 finally:
                     os.chdir(before)
 
-    def test_only_approved_module_can_be_replaced(self):
-        data = b"# test module"
-        sha = hashlib.sha256(data).hexdigest()
-        path = Path("menu.py")
-        path.write_bytes(b"old")
-        Path("approved.json").write_text(json.dumps(dict(file="menu.py", size=len(data), sha256=sha)))
-        def upload(chunk, offset=0):
-            return self.call("upload", digest=sha, confirm=True, offset=offset,
-                             chunk=base64.b64encode(chunk).decode())
-        self.assertEqual(upload(b"x" * len(data))["error"], "digest")
-        self.assertEqual(path.read_bytes(), b"old")
-        self.assertFalse(upload(data[:3])["data"]["installed"])
-        self.assertEqual(path.read_bytes(), b"old")
-        self.assertTrue(upload(data[3:], 3)["data"]["installed"])
-        self.assertEqual(path.read_bytes(), data)
-        self.assertFalse(Path("approved.json").exists())
+    def test_whole_package_requires_new_protocol_and_blocks_raw_modules(self):
+        self.assertEqual(self.call("status")["data"].get("packageFormat"), 1)
+        raw = dict(digest="a" * 64, chunk="YQ==", offset=0, confirm=True)
+        self.assertEqual(self.call("upload", **raw)["error"], "unknown")
+        self.assertEqual(self.call("package", size=1, **raw)["error"], "package")

@@ -18,6 +18,15 @@ BrewGuard-*.pdf
 restore.pending
 *.next
 approved.json
+release.pub
+*.bgfw
+BrewGuard-*-USB.zip
+fw.part
+fw.pending
+fw.active
+fw.trial
+/firmware/fwA/
+/firmware/fwB/
 *.pem
 /firmware/users.txt
 /firmware/brew_time.txt

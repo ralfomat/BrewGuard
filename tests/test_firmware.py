@@ -87,7 +87,7 @@ def load_firmware():
     with (patch.dict(sys.modules, stubs),
           patch.object(os, "uname", lambda: ("rp2",), create=True),
           patch.object(sys, "path", firmware_paths + sys.path)):
-        main = importlib.import_module("main")
+        main = importlib.import_module("application")
         return main, sys.modules["mfrc522"].MFRC522
 
 

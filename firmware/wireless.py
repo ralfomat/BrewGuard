@@ -5,7 +5,7 @@ import ssl
 from mobile_api import API
 
 PORT = 8443
-LIMIT = 1536
+LIMIT = 4608
 # CYW43_AUTH_WPA2_AES_PSK from cyw43_ll.h. The generic WLAN enum and
 # the CYW43 driver's security bit masks are not interchangeable.
 WPA2_AES = 0x00400004
@@ -71,6 +71,8 @@ def parse(data):
     # Duplicate field names silently collapse in json.loads on RP2.
     if type(request) is not dict or len(request) != fields:
         raise ValueError()
+    if len(data) > 1536 and request.get("op") != "package":
+        raise ValueError()
     return request
 
 
@@ -112,6 +114,11 @@ class Listener:
         except Exception:
             self.drop()
 
+    def reset_frame(self):
+        self.buf = bytearray()
+        self.out = None
+        self.size = 2
+
     def step(self):
         api = self.api
         api.expire()
@@ -122,9 +129,8 @@ class Listener:
             self.client = self.context.wrap_socket(raw, server_side=True,
                                                    do_handshake_on_connect=False)
             self.started = api.now()
-            self.buf = bytearray()
-            self.out = None
-            self.size = 2
+            self.streaming = False
+            self.reset_frame()
             return
         if api.diff(api.now(), self.started) >= 5000:
             self.drop()
@@ -134,7 +140,11 @@ class Listener:
             if sent:
                 self.out = self.out[sent:]
                 if not self.out:
-                    self.drop()
+                    if self.streaming:
+                        self.started = api.now()
+                        self.reset_frame()
+                    else:
+                        self.drop()
             return
         chunk = self.client.read(self.size - len(self.buf))
         if chunk is None:
@@ -156,9 +166,20 @@ class Listener:
             request = parse(bytes(self.buf[2:]))
         except ValueError:
             request = None
-        result = json.dumps(api.handle(request)).encode()
+        # Keep the authenticated channel only between consecutive chunks.
+        # Every frame still needs its token, revision, owner and exact offset.
+        if self.streaming and (not request or request.get("op") not in
+                               ("package", "packageCancel") or not api.upload):
+            self.drop()
+            return
+        response = api.handle(request)
+        self.streaming = bool(response["ok"] and api.upload and request["op"] == "package")
+        result = json.dumps(response).encode()
         if len(result) > 8192:
             raise ValueError()
+        # Final signature verification and flash writes can take longer than
+        # a normal request. Give the acknowledgement its own send window.
+        self.started = api.now()
         self.out = len(result).to_bytes(2, "big") + result
 
 

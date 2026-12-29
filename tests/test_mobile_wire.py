@@ -31,6 +31,7 @@ class WireTests(unittest.TestCase):
             ctx.load_cert_chain(c, k)
             self.der = cert.public_bytes(ser.Encoding.DER)
         self.calls = []
+        self.upload = None
         self.listener = Listener(self, ctx, "127.0.0.1", 0)
         self.address = self.listener.server.getsockname()
         self.stopped = threading.Event()
