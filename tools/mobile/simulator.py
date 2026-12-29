@@ -1,7 +1,6 @@
 """Local-only disposable laboratory device. No machine or relay module loaded."""
 import argparse
-import hashlib
-import json
+import base64
 import os
 import ssl
 import sys
@@ -11,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from cryptography.hazmat.primitives import hashes, serialization as ser
 from provision import identity
+import build_firmware as builder
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "firmware"))
 from user_manager import UserManager
@@ -28,21 +28,22 @@ def serve(root, port):
     (root / "key.pem").unlink()
     (root / "cert.pem").unlink()
     users = UserManager()
-    # An inert, multi-frame module used only by the cross-repository test.
-    fixture = b"# fixture\n" * 100
-    (root / "approved.json").write_text(json.dumps({
-        "file": "menu.py", "size": len(fixture),
-        "sha256": hashlib.sha256(fixture).hexdigest(),
-    }))
+    # Disposable test key, never provisioned on a physical controller.
+    signing_key = builder.new_key()
+    (root / "release.pub").write_bytes(builder.public_bytes(signing_key))
+    version, image = builder.package(signing_key, builder.sources())
+    fixture = root / "test.bgfw"
+    fixture.write_bytes(image)
     users.add_user(1, "admin", "Simulator")
     users.add_user(2, "user", "Müller").coffee_count = 8
     users.save_users()
     app = SimpleNamespace(users=users, brew_time=30)
-    api = API(app, "BrewGuard SIM", "0.6.0-sim",
+    api = API(app, "BrewGuard SIM", version,
               lambda: int(time.monotonic() * 1000), lambda a, b: a - b)
     server = Listener(api, ctx, "127.0.0.1", port)
     print("SIMULATOR", server.server.getsockname()[1],
-          cert.fingerprint(hashes.SHA256()).hex(), api.open_pairing(), flush=True)
+          cert.fingerprint(hashes.SHA256()).hex(), api.open_pairing(),
+          base64.b64encode(str(fixture).encode()).decode(), flush=True)
     tag = 100
     try:
         while True:

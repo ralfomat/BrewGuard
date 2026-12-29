@@ -1,6 +1,6 @@
 # Mobile management on Pico 2 W
 
-Firmware 0.6.1 is a hardware acceptance candidate compatible with the 0.6.0 app. Operate on a test bench with the machine disconnected until physical validation is complete. Use a current official Pico 2 W MicroPython build with network, mbedTLS server sockets, SHA-256, os.urandom and LittleFS. Local-only setups need no keys. The target board has Wi-Fi and Bluetooth, this interface uses Wi-Fi only.
+Firmware 0.7.0 is a hardware acceptance candidate for the 0.7.0 app (build 4 or later). Operate on a test bench with the machine disconnected until physical validation is complete. Use a current official Pico 2 W MicroPython build with network, mbedTLS server sockets, SHA-256, os.urandom and LittleFS. Local-only setups need no keys. The target board has Wi-Fi and Bluetooth, this interface uses Wi-Fi only.
 
 ## Customer setup and printing
 
@@ -12,7 +12,7 @@ For a prepared unit, supply the matching **private Wi-Fi card**, underside label
 
 ### Workshop checklist
 
-Prepare the board with all 0.6.1 modules, the OLED library, a unique TLS identity, the matching AP configuration and a registered admin tag before delivery. Use the direct Wi-Fi procedure below. For an already provisioned AP, skip identity generation. Print from the existing private provisioning directory.
+Prepare the board with the [0.7.0 USB archive](#one-time-installation-and-recovery), a unique TLS identity, the matching AP configuration and a registered admin tag before delivery. Use the direct Wi-Fi procedure below. For an already provisioned AP, skip identity generation. Print from the existing private provisioning directory.
 
 ```powershell
 $dir = "$HOME\BrewGuardPrivate"
@@ -35,7 +35,7 @@ Up to eight paired phones can be named and individually revoked. Existing 0.5 di
 
 ## Watchdog and maintenance
 
-In firmware 0.6.1, the 8-second [MicroPython watchdog](https://docs.micropython.org/en/latest/library/machine.WDT.html) arms on foreground progress 10 seconds after the first successful application initialization or immediately before an earlier brew. During initialization and this USB service window the relay stays off and a stalled boot may need a manual power cycle. After arming, only foreground work feeds the timer, including handled I/O retries with the output off. A stalled controller resets and does not resume a brew. A reset during a pulse can leave a partial brew uncounted. Verify actual reset timing, electrical idle level and flash recovery on isolated hardware.
+In firmware 0.7.0, the 8-second [MicroPython watchdog](https://docs.micropython.org/en/latest/library/machine.WDT.html) arms on foreground progress 10 seconds after the first successful application initialization or immediately before an earlier brew. During initialization and this USB service window the relay stays off and a stalled boot may need a manual power cycle. After arming, only foreground work feeds the timer, including handled I/O retries with the output off. A stalled controller resets and does not resume a brew. A reset during a pulse can leave a partial brew uncounted. Verify actual reset timing, electrical idle level and flash recovery on isolated hardware.
 
 For USB service, disconnect the machine and hold **Up + Down** during a cold power-on. Release after startup. This leaves the application stopped, GP22 low and the watchdog unarmed for the console. After service, power-cycle without holding buttons. An already started watchdog cannot be disarmed by Ctrl-C. An IDE that repeatedly interrupts the active firmware can cause an eight-second reset loop. Disable automatic serial connections. Use the physical service boot for uploads even if the IDE can connect earlier. The private AP retries after 30 seconds if it loses its active state or IP. Local control remains available without the app.
 
@@ -43,7 +43,7 @@ For USB service, disconnect the machine and hold **Up + Down** during a cold pow
 
 The Pico 2 W can host an independent password-protected network. No home SSID or internet service is required. Only one Wi-Fi mode runs at a time. Existing wifi.json files without a mode still select station mode. Failed station connections never open a hotspot.
 
-Start with all BrewGuard 0.6.1 modules installed. Use **Up + Down** at cold startup for USB service. For a fresh install follow steps 1 and 2 below first. Stop brewing, disconnect the machine, back up the filesystem privately and close any USB console. Use the private directory that holds this board's device.der and device.key. For a new identity use a path that does not exist. Install cryptography and mpremote on the PC if missing. From the firmware repository in PowerShell run
+Start with all BrewGuard 0.7.0 modules installed. Use **Up + Down** at cold startup for USB service. For a fresh install follow steps 1 and 2 below first. Stop brewing, disconnect the machine, back up the filesystem privately and close any USB console. Use the private directory that holds this board's device.der and device.key. For a new identity use a path that does not exist. If the private directory already contains release keys, choose a new board-specific subdirectory for provisioning and use it for label printing too. Install cryptography and mpremote on the PC if missing. From the firmware repository in PowerShell run
 
 ```powershell
 mpremote connect list
@@ -68,8 +68,8 @@ To switch back to an existing LAN, restore the original wifi.json by USB and res
 ## Upgrade without losing counts
 
 1. Stop brewing and use a trusted USB console. Copy the full filesystem, including users.txt, brew_time.txt, existing keys and phones.json if present, to private storage. Save the original UF2 version. Verify the backup by reading it back. Record total and admin counts. Never upload example user files.
-2. Upload firmware/ contents to the device root, preserving runtime files and lib/oled. Do not format flash. Boot without wifi.json first. Confirm the local admin list, first tag and brew time. Unnamed decimal UID,count,role records upgrade to an empty name in RAM, with no flash rewrite. A name adds a fourth field v2: followed by lowercase hexadecimal UTF-8, max 64 bytes before encoding. This keeps ASCII writes and one atomic rename per snapshot. Bad or duplicate rows stop loading. Correct the original file offline before retrying. A .tmp file alone never replaces the authoritative file.
-3. On a private workstation install Python 3.12 and run `py -m pip install -U cryptography`. Use a new directory outside Git and cloud sync, accessible only to your account. From this checkout run `py tools/mobile/provision.py "$HOME\BrewGuardPrivate"`. Enter the Wi-Fi network and password locally. For multiple devices set distinct --host and --name values. Save the printed certificate fingerprint for secure transfer to the phone.
+2. Install the [USB archive](#one-time-installation-and-recovery) with the public verification key at the device root. Preserve runtime files and lib/oled. Do not format flash. On a fresh board, verify local operation before adding wifi.json. Confirm the local admin list, first tag and brew time. Unnamed decimal UID,count,role records upgrade to an empty name in RAM, with no flash rewrite. A name adds a fourth field v2: followed by lowercase hexadecimal UTF-8, max 64 bytes before encoding. This keeps ASCII writes and one atomic rename per snapshot. Bad or duplicate rows stop loading. Correct the original file offline before retrying. A .tmp file alone never replaces the authoritative file.
+3. On a private workstation install Python 3.12 and run `py -m pip install -U cryptography`. Use a new directory outside Git and cloud sync, accessible only to your account. From this checkout run `py tools/mobile/provision.py "$HOME\BrewGuardPrivate\station01"` with a new per-board directory. Enter the Wi-Fi network and password locally. For multiple devices set distinct --host and --name values. Save the printed certificate fingerprint for secure transfer to the phone.
 4. Via USB copy device.der and device.key, then wifi.json last, to the Pico root. Reset. These files contain private data. Never print them to logs. Use the same secured LAN and allow TCP 8443 only there. Do not forward the port.
 5. On the phone select Device → Pair device. Use brewguard.local, a custom hostname or the DHCP IPv4 address. Enter the complete SHA-256 fingerprint from USB setup. Scan the admin tag and choose Admin tools → Pair phone (below Back). Enter the six-digit OLED code within 60 seconds. Three wrong guesses close the window. OK cancels. Pairing grants full administrator access. Use Device → Revoke access to remove one phone or Admin tools → Revoke phones on the device to revoke all. Local removal alone leaves the credential valid.
 6. Verify counts, roles and duration, add a spare tag and confirm a local brew with the machine disconnected. Remote management pauses during local interaction and brewing. The app can show offline until the reader returns to Ready.
@@ -80,9 +80,46 @@ The provisioned certificate lasts two years. To rotate or recover from compromis
 
 To downgrade, first back up the latest filesystem. Legacy firmware cannot read v2. Convert a **copy** of each current row by retaining the first three comma-separated fields, preserving order and decimal text. Check line counts, each UID, count, role and overall totals against the current snapshot before transferring the copy. Keep the original with names. Restore compatible firmware and current brew_time.txt. Restoring an old data backup directly would discard later coffees.
 
-## Approved module update
+## Signed firmware packages
 
-Back up the active module and data. Review a single compatible .py file under 64 KiB. Only main, menu, buttons, rfid_reader, admin, mobile_api, wireless and user_manager are eligible. On the trusted workstation run `py tools/mobile/provision.py "$HOME\BrewGuardPrivate" --approve firmware/menu.py` for example. Copy only approved.json by USB. Transfer the exact file unchanged to the phone. Select Device → Send firmware module, choose the file and confirm. The Pico checks the SHA-256 digest of the staged data against the offline grant, consumes the grant and atomically replaces one module. Restart manually. A failed transfer can be restarted from offset zero. Check the installed file over USB after an ambiguous response. Reissue a grant only after checking the active version. Restore a known good module over USB if startup fails. Keep multi-file migrations and UF2 flashing on USB. There is no remote reboot or autonomous OTA installer.
+### Phone update
+
+1. Save the publisher's matching `BrewGuard-VERSION.bgfw` on your phone before joining the controller's offline Wi-Fi. Back up your data and wait for **Ready**. Remove tags.
+2. Connect with BrewGuardApp 0.7.0 build 4 or later. Open **Device → Update firmware**, select one file and check the device name and version. Keep the app open. The app and OLED show progress. Press **OK** on the controller to cancel an incomplete transfer.
+3. When **Firmware ready** appears, power-cycle the controller. Rejoin Wi-Fi, refresh the dashboard and check the active version, counts and duration. No admin card or USB connection is required for subsequent transfers from an already paired phone.
+4. If the last acknowledgement is lost, check status first. A pending version needs a restart. Incomplete transfers expire after 60 seconds of inactivity. Restart the transfer from the beginning. An abandoned partial file after a power cut is replaced on the next transfer.
+
+### One-time installation and recovery
+
+Older boards need a trusted USB installation. Disconnect the machine, back up and verify the entire filesystem privately. Follow [USB maintenance](#watchdog-and-maintenance). Extract the contents of the matching `BrewGuard-VERSION-USB.zip` to the Pico root, preserving paths. Copy `main.py` last. The archive includes the application, OLED dependencies, bootstrap, selector and public verification key. Retain the existing users, brew time, phone credentials, Wi-Fi settings and device identity. A fresh board also needs MicroPython, an admin tag and the normal wireless setup. Never install the signing private key on a Pico.
+
+During startup the USB loader selects the pending slot for one trial. It commits that slot only after startup checks including display, reader, version and wireless initialization. Direct mode also checks the AP listener. An exception during the trial restarts the board. An interrupted trial returns to the previous slot or the original USB installation on the next boot. If the device stalls before the watchdog starts, power-cycle again. A fault after promotion needs a signed repair or USB recovery.
+
+Once a slot is active, replacing the root application alone has no effect. For recovery, back up the latest filesystem again, reinstall a verified USB archive and confirm its content before removing the three selectors `fw.pending`, `fw.trial` and `fw.active` if present, in that order. This returns to the USB copy on restart. Preserve runtime files. Do not copy slot selectors or a private signing key from another controller.
+
+### Building releases
+
+On a trusted workstation install Python and `cryptography`. Use a private, access-restricted key directory outside Git. Run the first command with `--init` **only once per signing identity**. Back up both key files securely offline. The unencrypted `release.pem` is private. Loss of this key requires USB reprovisioning to trust another key. Only the matching public key `release.pub` belongs on controllers. This release identity is separate from each board's TLS identity.
+
+```powershell
+$keys = "$HOME\BrewGuardPrivate\releases"
+$out = "$HOME\Documents\BrewGuard-releases"
+py -B tools/mobile/build_firmware.py $keys --init --out $out
+```
+
+For each subsequent release update `FIRMWARE_VERSION` in `firmware/application.py`, run the regression tests, then reuse the **same** directory without initialization.
+
+```powershell
+py -B tools/mobile/build_firmware.py $keys --out $out
+```
+
+Distribute only the signed `.bgfw` to phone users. Keep the USB ZIP for workshop setup. The mobile update covers all 22 runtime modules including drivers and the required OLED library. MicroPython UF2, `main.py`, `slots.py`, trust keys, user data and settings stay outside the package.
+
+### Format and checks
+
+BGFW1 targets Pico 2 W. The signed body starts with `BGFW1 PICO2W x.y.z` and LF, then a fixed sequence from `module_update.FILES`. Each entry is a four-byte big-endian size followed by 1–65536 bytes of source. The trailer contains the SHA-256 body digest and a 384-byte [RSASSA-PKCS1-v1_5 signature](https://www.rfc-editor.org/rfc/rfc8017#section-8.2.2) over the body using SHA-256. The public file contains the 3072-bit big-endian RSA modulus with fixed exponent 65537. The workstation uses [cryptography](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/rsa/). No archive paths or decompression are accepted. Changing the layout needs a new format and a compatible migration.
+
+One pinned TLS connection carries consecutive 3072-byte chunks with a shorter final chunk if needed. The Pico checks each revision, caller and offset, enforces a 512 KiB package limit and verifies the digest, release signature and version before extraction. It allows same-version repairs and rejects older versions. It reads the inactive slot back and verifies the digest again before publishing `fw.pending`. This is application-level update verification. USB and physical flash access remain trusted.
 
 ## Tests
 
