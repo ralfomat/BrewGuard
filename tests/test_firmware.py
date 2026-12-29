@@ -334,6 +334,68 @@ class FirmwareTests(unittest.TestCase):
                     replace.assert_not_called()
             self.assertEqual(path.read_text(), "12")
 
+    def admin_menu(self, keys, wireless=False):
+        app = firmware.App.__new__(firmware.App)
+        events = iter(keys)
+        screens = []
+
+        async def wait(*args, **kwargs):
+            return next(events)
+
+        app.buttons = types.SimpleNamespace(wait=wait, reset=lambda: None)
+        app.menu = types.SimpleNamespace(
+            options=lambda title, items, selected: screens.append((title, items[selected])))
+        app.wireless = types.SimpleNamespace() if wireless else None
+        return app, screens
+
+    def test_admin_tools_direction_and_back_with_or_without_wireless(self):
+        for wireless in (False, True):
+            with self.subTest(wireless=wireless):
+                app, screens = self.admin_menu(["up", "down", "down", "enter"], wireless)
+                asyncio.run(app.admin_tools())
+                self.assertEqual([item for _, item in screens],
+                                 ["Add user", "Reset user", "Add user", "Back"])
+                actions = firmware.PHONE_ACTIONS if wireless else firmware.ADMIN_ACTIONS
+                self.assertEqual(actions[-1], "Back")
+                self.assertEqual(actions.count("Back"), 1)
+
+    def test_admin_tools_phone_actions_still_match_the_selected_row(self):
+        from unittest.mock import AsyncMock, Mock
+
+        app, screens = self.admin_menu(["down", "down", "down", "enter"], True)
+        app.pair_phone = AsyncMock()
+        with self.assertRaises(firmware.SessionExpired):
+            asyncio.run(app.admin_tools())
+        self.assertEqual(screens[-1], ("Admin tools", "Pair phone"))
+        app.pair_phone.assert_awaited_once()
+
+        app, screens = self.admin_menu(["down", "down", "enter", "enter", "up", "enter"], True)
+        app.wireless.api = Mock()
+        asyncio.run(app.admin_tools())
+        self.assertEqual(screens[-4:], [("Admin tools", "Revoke phones"),
+                                       ("Revoke phones?", "Cancel"),
+                                       ("Admin tools", "Revoke phones"),
+                                       ("Admin tools", "Back")])
+        app.wireless.api.save_clients.assert_not_called()
+
+    def test_user_list_uses_admin_tools_direction_and_stops_at_both_ends(self):
+        app, _ = self.admin_menu(["down", "up", "up", "up", "down", "down", "enter"])
+        app.users = types.SimpleNamespace(users={1: "A", 2: "B", 3: "C"})
+        seen = []
+        app.menu.show_all_users = lambda users, index: seen.append(users[index])
+        asyncio.run(app.show_users())
+        self.assertEqual(seen, ["A", "A", "B", "C", "C", "B", "A"])
+
+    def test_main_menu_and_confirmations_still_toggle_in_both_directions(self):
+        for title, items in (("Admin", ("Brew coffee", "Admin tools")),
+                             ("Reset all?", ("Cancel", "Reset counters"))):
+            for key in ("up", "down"):
+                with self.subTest(title=title, key=key):
+                    app, screens = self.admin_menu([key, key, "enter"])
+                    self.assertEqual(asyncio.run(app.choose(title, items)), 0)
+                    self.assertEqual(screens, [(title, items[0]), (title, items[1]),
+                                               (title, items[0])])
+
     def test_admin_timeout_does_not_open_a_new_brew_prompt(self):
         app = firmware.App.__new__(firmware.App)
         admin = types.SimpleNamespace(privileges="admin", coffee_count=5)
@@ -382,7 +444,7 @@ class FirmwareTests(unittest.TestCase):
     def test_brew_time_timeout_discards_unsaved_value(self):
         app = firmware.App.__new__(firmware.App)
         app.brew_time = 30
-        events = iter(["up", None])
+        events = iter(["up", "down", "down", None])
         values = []
 
         async def wait(**kwargs):
@@ -394,7 +456,7 @@ class FirmwareTests(unittest.TestCase):
             with self.assertRaises(firmware.SessionExpired):
                 asyncio.run(app.edit_brew_time())
             save.assert_not_called()
-        self.assertEqual(values, [30, 31])
+        self.assertEqual(values, [30, 31, 30, 29])
         self.assertEqual(app.brew_time, 30)
 
     def test_partial_oled_transfer_is_detected(self):
@@ -480,7 +542,8 @@ class FirmwareTests(unittest.TestCase):
         menu = firmware.Menu(display)
         menu.show_main_menu()
         menu.show_user_main_menu(99999)
-        menu.options("Admin tools", firmware.ADMIN_ACTIONS, 5)
+        for actions in (firmware.ADMIN_ACTIONS, firmware.PHONE_ACTIONS):
+            menu.options("Admin tools", actions, len(actions) - 1)
         menu.show_brewing(99999, 255, 255)
         menu.show_brewing(99999, 1, 255)
         menu.show_brew_complete(99999)
@@ -489,7 +552,7 @@ class FirmwareTests(unittest.TestCase):
         menu.show_all_users([types.SimpleNamespace(
             rf_id=1208925819614629174706175, coffee_count=99999,
             privileges="admin")], 0)
-        self.assertEqual(len(set(frames)), 10)
+        self.assertEqual(len(set(frames)), 11)
 
 
 if __name__ == "__main__":
